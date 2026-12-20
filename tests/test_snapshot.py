@@ -43,6 +43,27 @@ class SnapshotTests(unittest.TestCase):
         values = {s: self.st[s][name].split(',')[k] for s, n in nums.items() if n and n*4 >= twice_median}
         return {s: int(x) for s, x in values.items() if x}
 
+    def test_climatology_across_leads(self):
+        # Compare scaled station values, availability and counts. An aggregate
+        # can change when other products change which stations are matched.
+        width = len(self.meta['leads'])
+        ref = str(self.order.index('Climatology'))
+        violations = []
+        stations = 0
+        for path in sorted((DATA/'st').glob('*.json')):
+            detail = read(DATA/'support'/f'{path.stem}.bin')['stations']
+            for sid, rows in read(path)['s'].items():
+                stations += 1
+                counts, flags, _ = detail[sid][ref]
+                for label, values in [('value', rows['Climatology'].split(',')),
+                                      ('count', counts.split(',')),
+                                      ('status', [flags.get(str(i), 0) for i in range(len(counts.split(',')))])]:
+                    for k in range(0, len(values), width):
+                        if len(set(values[k:k+width])) != 1:
+                            violations.append((sid, label, k//width))
+        self.assertEqual(stations, len(self.meta['stations']))
+        self.assertFalse(violations, f'{len(violations)} changes: {violations[:10]}')
+
     def test_nc_intersection(self):
         for metric, day, label, scale in [('MAE', 6, 'mae6_milli', 100), ('ETS', 5, 'ets5_milli', 1000)]:
             k = cell(self.meta, metric, 7, day)
