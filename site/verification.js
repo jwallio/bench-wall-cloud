@@ -4,7 +4,7 @@ const Verify = (() => {
     const size=meta.stations.length*meta.leads.length;
     if(file.version!==1 || file.digest!==meta.statistics_sha256 || file.start!==start ||
        file.stations?.length!==meta.stations.length || !file.stations.every((id,i)=>meta.stations[i].id===id) ||
-       !file.rows || !Object.keys(file.rows).length)throw Error('Incompatible lead file');
+       !file.rows || !Array.isArray(file.order) || JSON.stringify(Object.keys(file.rows))!==JSON.stringify(file.order))throw Error('Incompatible lead file');
     for(const [id,row] of Object.entries(file.rows)){
       if(!meta.order.includes(id)||row.length!==2||row.some(a=>!Array.isArray(a)||a.length!==size)||
          !row[0].every(Number.isSafeInteger)||!row[1].every(x=>Number.isSafeInteger(x)&&x>=-1))

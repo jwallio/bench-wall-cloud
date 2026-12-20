@@ -2,11 +2,19 @@ import unittest
 
 import numpy as np
 
-from pipeline.bench import covered, event_scores, fit_offset, window_indices
+from pipeline.bench import crps_sample, covered, event_scores, fit_offset, window_indices
 from pipeline.matching import matched_sets, minimum_counts, pairs, registry, skills
 
 
 class VerificationTests(unittest.TestCase):
+    def test_point_distribution_crps_is_absolute_error(self):
+        x = np.array([[-6.25], [10.5], [0], [np.nan]])
+        y = np.array([-1., 10.5, 4., 5.])
+        self.assertTrue(np.isnan(crps_sample(x, y)).all())  # climatology still requires 10
+        scores = crps_sample(x, y, min_members=1)
+        self.assertTrue(np.isnan(scores[-1]))
+        np.testing.assert_array_equal(np.rint(scores[:3]*100), np.abs(x[:3, 0]-y[:3])*100)
+
     def test_valid_window_is_lead_independent(self):
         end = 10000
         for w in (7, 14, 30, 90, 180):
@@ -80,10 +88,10 @@ class VerificationTests(unittest.TestCase):
         q = np.array([[i, i+1] for i in range(8)])[:, :, None]
         valid = np.ones_like(q, bool)
         valid[0, 0] = valid[1, 1] = False
-        _, rows = next(pairs(q, valid, np.ones_like(q), np.array([-1]), np.array([False])))
+        _, rows = next(pairs(q, valid, np.ones_like(q), np.array([-1]), np.array([False]), [[i] for i in range(8)]))
         self.assertEqual([int(a[0]) for a in rows], [6, 27, 33, 6, 0, -1, 6, 6])
         q[:, 1] = q[:, 0]
-        _, rows = next(pairs(q, valid, np.ones_like(q), np.array([-1]), np.array([False])))
+        _, rows = next(pairs(q, valid, np.ones_like(q), np.array([-1]), np.array([False]), [[i] for i in range(8)]))
         self.assertEqual([int(a[0]) for a in rows[3:6]], [0, 0, 0])
 
     def test_offset_cutoff_and_pooling(self):

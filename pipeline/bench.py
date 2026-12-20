@@ -291,7 +291,7 @@ def clim_stats(V, idx, scale, missing, y):
     return mean, crps
 
 
-def crps_sample(x, y):
+def crps_sample(x, y, min_members=10):
     """CRPS of empirical ensembles (..., n) with NaNs against obs y (...)."""
     x = np.sort(x, axis=-1); ok = np.isfinite(x); n = ok.sum(-1).astype(np.float64)
     with np.errstate(invalid='ignore', divide='ignore'):
@@ -300,7 +300,7 @@ def crps_sample(x, y):
         w = np.where(ok, 2 * rank - n[..., None] - 1, 0)
         e_xx = 2 * np.sum(w * np.where(ok, x, 0), axis=-1) / (n * n)
         out = e_xy - 0.5 * e_xx
-    out[(n < 10) | ~np.isfinite(y)] = np.nan
+    out[(n < min_members) | ~np.isfinite(y)] = np.nan
     return out
 
 

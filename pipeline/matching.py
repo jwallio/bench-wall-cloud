@@ -81,8 +81,23 @@ def skills(q, valid, ref, powers):
     return result, mask.sum(0)
 
 
-def pairs(q, valid, counts, targets, higher):
-    """National comparisons on paired stations, not states. Store each pair once."""
+def paired_direction(diff, both, groups):
+    """Integer CR1 test with station-weighted geographic means."""
+    total = diff.sum(0).tolist()
+    n = both.sum(0).tolist()
+    sums = [diff[idx].sum(0).tolist() for idx in groups]
+    sizes = [both[idx].sum(0).tolist() for idx in groups]
+    result = []
+    for t, k, by_group, weights in zip(total, n, zip(*sums), zip(*sizes)):
+        g = sum(w > 0 for w in weights)
+        # Python integers avoid overflow for squared, scaled sums.
+        ss = sum((k*a-w*t)**2 for a, w in zip(by_group, weights))
+        result.append(g >= 5 and (g-1)*k*k*t*t > 4*g*ss)
+    return np.sign(total)*result
+
+
+def pairs(q, valid, counts, targets, higher, groups):
+    """Equal-station estimates and a separate test clustered by state."""
     loss = np.where(higher, -q, np.where(targets >= 0, np.abs(q-targets), q))
     for i in range(q.shape[1]):
         for j in range(i+1, q.shape[1]):
@@ -91,15 +106,10 @@ def pairs(q, valid, counts, targets, higher):
             if not n.any():
                 continue
             diff = np.where(both, loss[:, i]-loss[:, j], 0).astype(np.int64)
-            total = diff.sum(0)
-            # |mean| > 2 standard errors, rearranged in integer tick units.
-            # Python ints prevent overflow on extreme frequency-bias ratios.
-            ss = (diff*diff).sum(0)
-            consistent = np.array([k >= 5 and (k+3)*s*s > 4*k*v
-                                   for k, s, v in zip(n.tolist(), total.tolist(), ss.tolist())])
+            direction = paired_direction(diff, both, groups)
             yield f'{i}/{j}', [n, np.sum(q[:, i], where=both, axis=0, dtype=np.int64),
                                np.sum(q[:, j], where=both, axis=0, dtype=np.int64),
-                               (diff < 0).sum(0), (diff > 0).sum(0), np.sign(total)*consistent,
+                               (diff < 0).sum(0), (diff > 0).sum(0), direction,
                                np.sum(counts[:, i], where=both, axis=0, dtype=np.int64),
                                np.sum(counts[:, j], where=both, axis=0, dtype=np.int64)]
 
@@ -134,7 +144,7 @@ def terrain(stations):
             yield name, mask
 
 
-def summarize(q, counts, finite, names, enabled, powers, scale, national=False, vm=None, per=None, tiers=None, geography=None):
+def summarize(q, counts, finite, names, enabled, powers, scale, national=False, vm=None, per=None, tiers=None, geography=None, groups=None):
     floor, valid, eligible, chosen = matched_sets(finite, counts, enabled, tiers)
     n = chosen.sum(0)
     samples = np.sum(counts, where=chosen, axis=0, dtype=np.int64)
@@ -155,7 +165,7 @@ def summarize(q, counts, finite, names, enabled, powers, scale, national=False, 
                              for v, m in vm], per)
         higher = np.repeat([m in ('ETS', 'HSS', 'FSS') for v, m in vm], per)
         stats['pairs'] = {key: [row.tolist() for row in rows]
-                          for key, rows in pairs(q, valid, counts, targets, higher)}
+                          for key, rows in pairs(q, valid, counts, targets, higher, groups)}
     return scores, stats
 
 def lead_files(out, meta, q, counts, finite):
@@ -171,7 +181,7 @@ def lead_files(out, meta, q, counts, finite):
             rows[name] = [np.where(ok, q[:, j, sl], 0).ravel().tolist(),
                           np.where(ok, counts[:, j, sl], -1).ravel().tolist()]
         write(out / 'lead' / f'{start}.bin',
-              dict(version=1, digest=meta['statistics_sha256'], start=start,
+              dict(version=1, digest=meta['statistics_sha256'], start=start, order=list(rows),
                    stations=[s['id'] for s in meta['stations']], rows=rows), compressed=True)
 
 
@@ -187,13 +197,16 @@ def publish(out, meta, names, values, counts, flags):
     q = np.rint(np.where(finite, values, 0).astype(np.float64) * ticks).astype(np.int64)
     enabled = np.array([meta['registry'][m]['enabled'] for m in names])
     tiers = [meta['registry'][name]['tier'] for name in names]
-    meta.update(schema=3, order=names, scale=scale, skill_scale=SKILL_SCALE, eligible_percent=ELIGIBLE_PERCENT,
+    meta.update(schema=4, order=names, scale=scale, skill_scale=SKILL_SCALE, eligible_percent=ELIGIBLE_PERCENT,
                 median_percent=MEDIAN_PERCENT, status_codes={NO_EVENTS: 'undefined (no events)',
                 UNDEFINED: 'undefined', LOW_COVERAGE: 'insufficient coverage'})
     geo = json.loads(Path(__file__).with_name('geography.json').read_text())
     for s in stations:
         row = geo.get(s['id'])
-        s['division'] = row[2] if row and row[:2] == [s['lat'], s['lon']] else None
+        if not row or row[:2] != [s['lat'], s['lon']]:
+            row = [None]*4  # unmatched stations must never inherit stale geography
+        s['division'] = row[2]
+        s['coast_tenths_km'] = row[3]
     meta['lead_version'] = 1
     lead_files(out, meta, q, counts, finite)
     by_state = {}
@@ -206,7 +219,7 @@ def publish(out, meta, names, values, counts, flags):
     for region, idx in [('US', slice(None)), *sorted(by_state.items())]:
         a, c, f = q[idx], counts[idx], finite[idx]
         states[region], stats = summarize(a, c, f, names, enabled, powers, ticks,
-                                          region == 'US', vm, per, tiers, geography)
+                                          region == 'US', vm, per, tiers, geography, by_state.values())
         # The nationwide map also needs the eligibility bits for every state.
         meta['ranked'][region] = [''.join(map(str, row)) for row in stats['eligible']]
         if region != 'US':

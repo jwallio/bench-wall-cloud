@@ -133,9 +133,10 @@ td small,#hz small{display:block;font-size:11px;line-height:1.3;opacity:.9}
  .hero .sub,.fig1 span{font-size:14px!important}.fig1 small{font-size:12px}#metric{width:100%}
  .bar.open{max-height:80dvh;overflow-y:auto}.herotop{gap:6px 12px}.fresh{margin:0}.methodLink{margin-left:auto}
  #sc td:first-child{max-width:128px;white-space:normal;font-size:13px}.fig1 b{white-space:normal}}
+.studies{display:flex;flex-wrap:wrap;gap:8px 24px;font-size:15px;padding-block:14px;border-bottom:1px solid var(--line)}
 </style></head><body>
 <header class="hero">
-<div class="band herotop"><span class="bname">Model Verification Bench</span><span class="fresh" id="fresh"></span><a class="methodLink" href="methodology/">Methodology ↗</a></div>
+<div class="band herotop"><span class="bname">Model Verification Bench</span><span class="fresh" id="fresh"></span><a id="experiments" href="experiments/">Experiments ↗</a><a class="methodLink" href="methodology/">Methodology ↗</a></div>
 <div class="band heromain">
 <p class="sub" id="subtitle"></p>
 <h1 id="title">Loading scores…</h1>
@@ -156,6 +157,7 @@ td small,#hz small{display:block;font-size:11px;line-height:1.3;opacity:.9}
 </div></div>
 <main>
 <div class="band context"><span id="tiernote"></span> <a href="methodology/">How scoring works</a></div>
+<nav class="band studies" aria-label="Forecast experiments"><b>Explore the errors</b><a data-mode="offset" href="experiments/">Systematic error</a><a data-mode="difficulty" href="experiments/?mode=difficulty">Station difficulty &amp; rankings</a><a data-mode="pair" href="experiments/?mode=pair">Paired models</a><a data-mode="ensemble" href="experiments/?mode=ensemble">Ensemble value</a></nav>
 <section class="band mapgrid">
 <div><h2 id="maptitle">Station map</h2><p class="note" id="mapnote"></p><div class="map" id="map"><p class="msg">Loading boundaries…</p></div></div>
 <div>
@@ -198,7 +200,7 @@ td small,#hz small{display:block;font-size:11px;line-height:1.3;opacity:.9}
 <div class="guide" id="guide"></div>
 </section>
 <section class="band">
-<h2>About these scores</h2><a href="methodology/">Read the verification methodology · v2.1</a>
+<h2>About these scores</h2><a href="methodology/">Read the verification methodology · v3.0</a>
 <ul class="notes summary">
 <li>Model scores come from the dynamical.org forecast scorecard: each model is checked against hourly airport (ASOS) observations at the nearest grid point. Short-range models only reach day 1 or 2.</li>
 <li>Bench fits baseline offsets before the scoring window. Dynamical’s model offsets can include observations being scored. The corrected views therefore omit baselines.</li>

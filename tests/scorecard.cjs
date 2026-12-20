@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const root = process.argv[2] || '.cache/fixed';
+const root = process.argv[2] || '.cache/phase3-final';
 const code = fs.readFileSync('site/app.js', 'utf8');
 const dom = new Map();
 const element = id => {
@@ -20,7 +20,7 @@ const checks = `
  META = await (await fetch('data/meta.json')).json();
  STATES = await (await fetch('data/states.json')).json();
  VM=META.vm; W=META.windows; L=META.leads;
- assert.throws(()=>configureModels({...META,schema:2}),/version 3/);
+ assert.throws(()=>configureModels({...META,schema:2}),/version 4/);
  configureModels(META);
  assert.equal(Object.keys(META.registry).filter(n=>n.includes('WeatherNext 3')).length,4);
  assert(!MS.some(m=>m.ens||m.id.includes('WeatherNext 3')));

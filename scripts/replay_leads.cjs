@@ -1,7 +1,7 @@
 // Replay Phase 2's displayed rankings. Change only the paired decision rule.
 const fs=require('node:fs'),zlib=require('node:zlib'),assert=require('node:assert/strict');
 const V=require('../site/verification.js');
-const root=process.argv[2]||'.cache/fixed';
+const root=process.argv[2]||'.cache/phase3-final';
 function read(file){
   const raw=fs.readFileSync(file);
   return JSON.parse(file.endsWith('.bin')?zlib.gunzipSync(raw):raw);
@@ -12,8 +12,10 @@ assert.deepEqual(meta.order,old.order);
 const scores=read('.cache/phase2/states.json');
 assert.deepEqual(scores,read(root+'/states.json'));
 const counts={},curves=[],examples=[];
+let sensitivity;
 for(const code of ['US','NC']){
  const stats=read('.cache/phase2/support/'+code+'.bin');
+ const latest=read(root+'/support/'+code+'.bin');
  const indices=meta.stations.flatMap((s,i)=>code==='US'||s.state===code?[i]:[]);
  for(let k=0;k<meta.vm.length*meta.windows.length;k++){
   const start=k*10, [variable,metric]=meta.vm[Math.floor(k/5)], window=meta.windows[k%5];
@@ -30,6 +32,8 @@ for(const code of ['US','NC']){
     if(code==='US'){
       const a=meta.order.indexOf(left),b=meta.order.indexOf(right);
       const stored=stats.pairs[Math.min(a,b)+'/'+Math.max(a,b)];
+      const current=latest.pairs[Math.min(a,b)+'/'+Math.max(a,b)];
+      assert.equal(pair.direction||0,(current[5][start+d]*(a<b?1:-1))||0);
       assert.equal(oldPair.direction||0,(stored[5][start+d]*(a<b?1:-1))||0);
     }
     const strict=label==='AIFS pair'?true:loss(val(left,d))<loss(val(right,d));
@@ -54,6 +58,13 @@ for(const code of ['US','NC']){
     }
     if(code==='US'&&metric==='RMSE'&&window===90){
       const fixed=V.cohort(ds,[...ids,'Climatology','Persistence']);
+      if(tier==='raw'){
+        const wider=V.cohort(ds,[...ids.filter(id=>id!=='ECCC HRDPS'),'Climatology','Persistence']);
+        const end=(set,id)=>V.horizon(set.rows[id],set.rows.Climatology).d;
+        sensitivity='The short-range HRDPS footprint narrows the raw sample. Hiding HRDPS expands it to '+
+          wider.n.toLocaleString('en-US')+' stations for this snapshot. '+
+          ['NOAA GFS','ECMWF AIFS Single'].map(id=>meta.registry[id].label+' threshold lead '+end(fixed,id)+' → '+end(wider,id)+'.').join(' ');
+      }
       for(const id of ids){
         const row=fixed.rows[id];
         if(!row)continue;
@@ -72,8 +83,17 @@ function table(labels,rows){
  for(const r of rows)console.log('| '+r.join(' | ')+' |');
 }
 console.log('# Fixed-station curves and geographic consistency\n\nFrozen December 20, 2026 build. Each headline cell is one selectable class, variable, metric, window and lead with at least two eligible products. The separate AIFS pair covers all comparable cells, including partial coverage. Its direction uses paired mean station loss. It never entered the cross-class headline totals.\n');
+for(const area of ['US','NC']){
+ const total={tested:0,named:0,lost:0,gained:0,now:0};
+ for(const tier of ['raw','ensemble','station']){
+   for(const k of Object.keys(total))total[k]+=counts[area+' '+tier][k];
+ }
+ counts[area+' headlines']=total;
+}
 table(['Region and class','Tested','Named before','Became close','Became named','Named now'],Object.entries(counts).map(([k,v])=>[k,...Object.values(v)]));
 console.log('\n## AIFS ENS and Single · 90-day temperature RMSE (°C)\n');
 table(['Area','Day','Stations','Units','ENS','Single','Before','After'],examples);
+console.log('\nThe replay above uses the pair available on each individual day. The interactive paired curves require a fixed sample and can therefore have different counts.\n');
 console.log('\n## National 90-day temperature RMSE (°C)\n\nPhase 2 → fixed. Default visible products include short-range models, partial products and both references. Each class uses a separate intersection over all available leads. Maximum absolute change covers Days 0–9 where available. A plus means the threshold holds to the product or display limit.\n');
-table(['Model','Fixed n','Day 1','Day 5','Day 9','Max |Δ|'.replaceAll('|',''),'50% MSE lead'],curves);
+console.log(sensitivity+'\n');
+table(['Model','Fixed n','Day 1','Day 5','Day 9','Max absolute change','50% MSE lead'],curves);

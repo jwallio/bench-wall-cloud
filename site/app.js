@@ -15,7 +15,7 @@ const isChance=()=>['ETS','HSS'].includes(S.m);
 const modelLabel=m=>m.id==='Climatology'&&isChance()?'Chance reference':m.s;
 let MS=[], MSI={};
 function configureModels(meta) {
-  if (meta.schema!==3) throw Error('Update the score files to version 3');
+  if (meta.schema!==4 || meta.lead_version!==1) throw Error('Update the score files to version 4');
   const styles=['--c1','--c5','--c4','--c3','--c7','--c8','--c2','--c6'];
   const current=meta.order.filter(id=>{
     const item=meta.registry[id];
@@ -79,7 +79,7 @@ async function loadSupport(id) {
   const response = await fetch('data/support/' + id + '.bin');
   if (!response.ok) throw Error('Missing matched scores for ' + id);
   const data = await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).json();
-  if (data.schema !== 3 || data.digest !== META.statistics_sha256 ||
+  if (data.schema !== 4 || data.digest !== META.statistics_sha256 ||
       JSON.stringify(data.order) !== JSON.stringify(META.order) ||
       !data.minimum || !data.skill || !data.n || !data.samples || !data.eligible ||
       !(id === 'US' ? data.pairs && data.states && ['AK','HI','PR'].every(k=>data.outside?.[k]) : data.stations && data.groups)) {
@@ -505,16 +505,26 @@ function scorecardCSV(){
  return head+rows.map(r=>r.map(x=>/[",\n]/.test(String(x))?`"${String(x).replace(/"/g,'""')}"`:x).join(',')).join('\n')}
 function download(name,text){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/csv'}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
 
-function viewSummary(){const r=REG[S.region];$('#viewsum').textContent=[r?(r.conus?'United States':r.name):'',S.v==='temperature_2m'?'temperature':'precipitation',MET[S.m].l,`last ${S.w} days`,`day ${S.lead}`].join(', ')}
+function viewSummary(){
+ const links=[$('#experiments'),...$$('.studies a')];
+ for(const a of links){
+   const mode=a.dataset.mode||'offset';
+   const param=new URLSearchParams({mode,area:S.region.toUpperCase(),day:S.lead,days:S.w,
+     field:S.v==='precipitation_surface'?'rain':S.m.startsWith('MAE')?'mae':'temp'});
+   if(mode==='difficulty')param.set('choice',S.tier);
+   if(mode==='offset'&&MSI[S.mapModel]&&!MSI[S.mapModel].base)param.set('choice',S.mapModel);
+   a.href='experiments/?'+param;
+ }
+ const r=REG[S.region];$('#viewsum').textContent=[r?(r.conus?'United States':r.name):'',S.v==='temperature_2m'?'temperature':'precipitation',MET[S.m].l,`last ${S.w} days`,`day ${S.lead}`].join(', ')}
 /* ---------- controls ---------- */
 async function renderAll(){
  if(!META||!R)return;
  fillGroups();renderGuide();
- $('main').hidden=true;$('#figs').innerHTML='';$('#title').textContent='Matching stations…';
+ $('main').inert=true;$('#figs').innerHTML='';$('#title').textContent='Matching stations…';
  $('#finding').textContent='';$('#subtitle').textContent='';
  try{if(!await prepare(scope()))return}
- catch(e){$('#title').textContent='Station data unavailable. Reload to retry.';console.error(e);return}
- $('main').hidden=false;renderHead();drawMap();renderFocus();renderScores();renderStrip();renderDeep();renderCase();writeURL();viewSummary()}
+ catch(e){$('main').hidden=true;$('#title').textContent='Station data unavailable. Reload to retry.';console.error(e);return}
+ $('main').hidden=false;$('main').inert=false;renderHead();drawMap();renderFocus();renderScores();renderStrip();renderDeep();renderCase();writeURL();viewSummary()}
 function setLead(i){S.lead=i;$$('#lead button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.i===i));renderAll()}
 function fillMetric(){const have=new Set(VM.filter(([v])=>v===S.v).map(([,m])=>m)),g=GUIDE[S.v].filter(x=>have.has(x[0]));if(!have.has(S.m))S.m=g[0][0];
  const opt=x=>`<option value="${x[0]}"${x[0]===S.m?' selected':''}>${esc(MET[x[0]].l)}${x[0].endsWith('_bc')?'':' · '+esc(x[2])}</option>`;

@@ -2,7 +2,7 @@ const assert=require('node:assert/strict');
 const v=require('../site/verification.js');
 const meta={stations:['A','B','C'].map(id=>({id})),vm:[['temperature_2m','RMSE']],
   scale:[100],order:['a','b','short'],leads:[0,1],windows:[7],statistics_sha256:'abc'};
-const f={version:1,start:0,stations:['A','B','C'],digest:'abc',rows:{
+const f={version:1,order:meta.order,start:0,stations:['A','B','C'],digest:'abc',rows:{
   a:[[100,200,300,400,500,600],[9,9,9,-1,9,9]],
   b:[[200,300,400,500,600,700],[9,9,9,9,9,9]],
   short:[[100,0,300,0,500,0],[9,-1,9,-1,2,-1]]}};

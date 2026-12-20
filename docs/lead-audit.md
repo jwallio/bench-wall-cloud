@@ -12,6 +12,8 @@ Frozen December 20, 2026 build. Each headline cell is one selectable class, vari
 | NC ensemble | 700 | 453 | 72 | 10 | 391 |
 | NC AIFS pair | 550 | 437 | 57 | 5 | 385 |
 | NC station | 20 | 7 | 0 | 1 | 8 |
+| US headlines | 1072 | 940 | 151 | 0 | 789 |
+| NC headlines | 1260 | 887 | 129 | 11 | 769 |
 
 ## AIFS ENS and Single · 90-day temperature RMSE (°C)
 
@@ -24,11 +26,16 @@ Frozen December 20, 2026 build. Each headline cell is one selectable class, vari
 | NC | 5 | 77 | 8 | 2.50 | 2.52 | Close | Close |
 | NC | 9 | 77 | 8 | 3.86 | 4.32 | ENS | ENS |
 
+The replay above uses the pair available on each individual day. The interactive paired curves require a fixed sample and can therefore have different counts.
+
+
 ## National 90-day temperature RMSE (°C)
 
 Phase 2 → fixed. Default visible products include short-range models, partial products and both references. Each class uses a separate intersection over all available leads. Maximum absolute change covers Days 0–9 where available. A plus means the threshold holds to the product or display limit.
 
-| Model | Fixed n | Day 1 | Day 5 | Day 9 | Max Δ | 50% MSE lead |
+The short-range HRDPS footprint narrows the raw sample. Hiding HRDPS expands it to 2,211 stations for this snapshot. GFS threshold lead 5 → 4. AIFS Single threshold lead 6 → 6.
+
+| Model | Fixed n | Day 1 | Day 5 | Day 9 | Max absolute change | 50% MSE lead |
 |---|---|---|---|---|---|---|
 | HRDPS | 1156 | 2.08 → 2.06 | — | — | 0.02 | 1+ |
 | AIFS Single | 1156 | 1.79 → 1.77 | 2.57 → 2.60 | 4.30 → 4.47 | 0.16 | 6 |
