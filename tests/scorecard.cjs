@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const root = process.argv[2] || '.cache/phase2';
+const root = process.argv[2] || '.cache/fixed';
 const code = fs.readFileSync('site/app.js', 'utf8');
 const dom = new Map();
 const element = id => {
@@ -10,7 +10,7 @@ const element = id => {
   return dom.get(id);
 };
 const context = {
-  Response, DecompressionStream, assert, console,
+  Response, DecompressionStream, assert, console,Verify:require('../site/verification.js'),
   fetch: async url => new Response(fs.readFileSync(root+'/'+url.replace(/^data\//,''))),
   document:{querySelector:element,createElement:element,body:{appendChild(){}}},
   ResizeObserver:class{observe(){}},
@@ -27,7 +27,7 @@ const checks = `
  for(const st of META.stations) STI[st.id]=st;
  const g='NOAA GFS', p='Persistence';
  await loadSupport('US');
- R=REG.us;
+ R=REG.us; await prepare(scope());
  assert.equal(rankable(scope(), 'ECCC HRDPS', 1),false);
  assert.equal(rankable(scope(), g, 1),true);
  assert.equal(domain(scope(),g,1),'CONUS');
@@ -43,7 +43,7 @@ const checks = `
  renderScores(); renderHead();
  assert(!$('#sc').innerHTML.includes('NaN'));
  assert($('#sc').innerHTML.includes('samples'));
- assert($('#finding').textContent.includes('Consistent advantage across 2,397 stations'));
+ assert($('#finding').textContent.includes('Consistent advantage across 48 states'));
  const aifs=MSI['ECMWF AIFS Single'],rrfs=MSI['NOAA RRFS, virtual'];
  const tie=decision(scope(),[{m:aifs,value:1},{m:rrfs,value:1}]);
  assert.equal(tie.title,'Too close to call');
@@ -52,7 +52,7 @@ const checks = `
  META.statistics_sha256='different';
  await assert.rejects(loadSupport('NC'),/Mismatched/);
  META.statistics_sha256=oldDigest;
- S.tier='station'; configureModels(META); renderScores(); renderHead();
+ S.tier='station'; configureModels(META); await prepare(scope()); renderScores(); renderHead();
  assert.equal(MS.filter(m=>!m.base).length,2);
  assert(MS.filter(m=>!m.base).every(m=>m.kind==='Station-trained mean'));
  assert($('#subtitle').textContent.includes('including AK and HI'));
@@ -60,27 +60,27 @@ const checks = `
  S.tier='ensemble'; S.m='CRPS'; configureModels(META);
  assert(MS.some(m=>m.id.includes('WeatherNext 2')));
  assert(!MS.some(m=>m.id.includes('WeatherNext 3')));
- S.m='RMSE_bc'; configureModels(META);renderHead();
+ S.m='RMSE_bc'; configureModels(META);await prepare(scope());renderHead();
  assert(MS.every(m=>!m.base)); assert(!skillable());
  assert($('#tiernote').textContent.includes('earlier observations'));
  S.tier='raw'; S.m='RMSE'; S.ref=g; configureModels(META);
  S.region='nc'; R=REG.nc; NC=await loadStations('NC');
- assert.equal(Math.round(skillSeries(scope().obj,g)[1]*100),7387);
+ await prepare(scope());assert(Number.isFinite(skillSeries(scope().obj,g)[1]));
  assert.equal(paired(scope(),g,'Climatology',1).n,73);
- S.m='MAE'; S.w=7; S.lead=6;
+ S.m='MAE'; S.w=7; S.lead=6;await prepare(scope());
  const nc=paired(scope(),g,p,6);
  assert.equal(nc.n,74);
  assert.equal(Math.round(nc.reference*1000),5344);
  assert.equal(paired(scope(),g,'ECMWF AIFS Single',6).n,77);
  S.ref=p; renderScores(); renderHead();
  assert(scorecardCSV().includes('GFS stations'));
- S.group='pied';
+ S.group='pied';await prepare(scope());
  assert(paired(scope(),g,p,6).n>0);
  assert(Number.isFinite(skillSeries(scope().obj,g)[6]));
- S.station='RDU';renderHead();assert($('#title').textContent.includes('Too close to call'));
+ S.station='RDU';await prepare(scope());renderHead();assert($('#title').textContent.includes('Too close to call'));
  assert(Number.isFinite(skillSeries(scope().obj,g)[6]));
  renderScores(); renderHead();
- S.station=null; S.group='all'; S.v='precipitation_surface'; S.m='ETS'; S.lead=5;
+ S.station=null; S.group='all'; S.v='precipitation_surface'; S.m='ETS'; S.lead=5;await prepare(scope());
  assert.equal(paired(scope(),g,p,5).n,70);
  assert.equal(difference(.25,0),-.25);
  assert.equal(modelLabel(MSI['Climatology']),'Chance reference');

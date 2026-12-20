@@ -158,6 +158,23 @@ def summarize(q, counts, finite, names, enabled, powers, scale, national=False, 
                           for key, rows in pairs(q, valid, counts, targets, higher)}
     return scores, stats
 
+def lead_files(out, meta, q, counts, finite):
+    """One on-demand file per metric/window for arbitrary visible model intersections."""
+    width = len(meta['leads'])
+    for start in range(0, q.shape[2], width):
+        sl = slice(start, start+width)
+        rows = {}
+        for j, name in enumerate(meta['order']):
+            ok = finite[:, j, sl]
+            if not ok.any():
+                continue
+            rows[name] = [np.where(ok, q[:, j, sl], 0).ravel().tolist(),
+                          np.where(ok, counts[:, j, sl], -1).ravel().tolist()]
+        write(out / 'lead' / f'{start}.bin',
+              dict(version=1, digest=meta['statistics_sha256'], start=start,
+                   stations=[s['id'] for s in meta['stations']], rows=rows), compressed=True)
+
+
 def publish(out, meta, names, values, counts, flags):
     stations = meta['stations']
     vm = meta['vm']
@@ -173,6 +190,12 @@ def publish(out, meta, names, values, counts, flags):
     meta.update(schema=3, order=names, scale=scale, skill_scale=SKILL_SCALE, eligible_percent=ELIGIBLE_PERCENT,
                 median_percent=MEDIAN_PERCENT, status_codes={NO_EVENTS: 'undefined (no events)',
                 UNDEFINED: 'undefined', LOW_COVERAGE: 'insufficient coverage'})
+    geo = json.loads(Path(__file__).with_name('geography.json').read_text())
+    for s in stations:
+        row = geo.get(s['id'])
+        s['division'] = row[2] if row and row[:2] == [s['lat'], s['lon']] else None
+    meta['lead_version'] = 1
+    lead_files(out, meta, q, counts, finite)
     by_state = {}
     for i, st in enumerate(stations):
         by_state.setdefault(st['state'], []).append(i)
