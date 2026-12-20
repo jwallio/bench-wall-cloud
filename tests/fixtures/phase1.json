@@ -1,0 +1,80 @@
+{
+  "base": "93c30b46f1d00b4fb55269544b8ebb451b5174d6",
+  "end": "2026-12-20",
+  "url": "https://assets.dynamical.org/scorecard/statistics.parquet",
+  "statistics_sha256": "9f4a5f7099da9e2143aff8d09095c3aafd5c0b3233b293a2859145b75bb9e1db",
+  "stations_sha256": "5fbb0103117309c59e5fc17dcb78168abcb2fe6f5aba5b7d4b3c21a7a32d6d81",
+  "old_nc_sha256": "878d4ac86774df2b42cc890f4a6aaab9cb8663e3f6deb36079381666926e6dc1",
+  "obs_npz_sha256": {
+    "2015": "7007c276f7be966b2f64c81ebe2a7c9bfdc66cacd67c2642662d6d1584114e8e",
+    "2016": "e7342cbedaf8e892b8fb90859a4f4775a399adba7e6578af51f8c41c6f4209cb",
+    "2017": "509025e2e550f0aa37a164b8c08dfcbfa7ec4247a30001bb41cdb924c838cf4e",
+    "2018": "fafbf639436f77678f9a6a81c8bc7ec4d1e7ad2469b09a8ab4492d6af25d7a62",
+    "2019": "6ec9e553d1cee6979bb1b64bdb7e1385deb52968ecd09b462113820f7def0719",
+    "2020": "f6dd06c918641f545ee00fe72778e49e220899601c666b45fb4245ec719ad929",
+    "2021": "2a00de1120984f001cc2268bc488e459b05696dd17822b33ed53cceb97189925",
+    "2022": "ff1d02bbefb6ed0bd3969edbd7024df9e1b4f5fd6260fed86e28fc7602322094",
+    "2023": "e3bf0f8417e0dd07bbc9eb7987af029239d4d817d01a804f850359daaa673a08",
+    "2024": "cdf88e3eb9bf48e204b77b2d8bc99de36d04f7c803ecb9fae89a12e14da47dcf",
+    "2025": "35f44a84a9c97725edbc9c725f1e88e95ef2eaa4d56a41ccf3b16a8fe103fbe2",
+    "2026": "966e5ec2541790c5d3b116384241f94c056922e27c9a3e33ea642494aa232c72"
+  },
+  "rdu_gfs_counts": [
+    567,
+    568,
+    568,
+    568,
+    568,
+    192,
+    192,
+    190,
+    188,
+    188
+  ],
+  "nc": {
+    "NOAA GFS": {
+      "mae6_milli": [
+        3208,
+        74
+      ],
+      "ets5_milli": [
+        348,
+        70
+      ]
+    },
+    "ECMWF AIFS Single": {
+      "mae6_milli": [
+        2436,
+        74
+      ],
+      "ets5_milli": [
+        184,
+        70
+      ]
+    },
+    "Climatology": {
+      "mae6_milli": [
+        5169,
+        74
+      ],
+      "ets5_milli": [
+        0,
+        70
+      ]
+    },
+    "Persistence": {
+      "mae6_milli": [
+        5344,
+        74
+      ],
+      "ets5_milli": [
+        -50,
+        70
+      ]
+    }
+  },
+  "nc_skill_basis_points": [
+    7387,
+    73
+  ]
+}
