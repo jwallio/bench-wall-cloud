@@ -6,32 +6,48 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 const tip=$('#tip');
 const ST={al:'Alabama',ak:'Alaska',az:'Arizona',ar:'Arkansas',ca:'California',co:'Colorado',ct:'Connecticut',de:'Delaware',dc:'District of Columbia',fl:'Florida',ga:'Georgia',hi:'Hawaii',id:'Idaho',il:'Illinois',in:'Indiana',ia:'Iowa',ks:'Kansas',ky:'Kentucky',la:'Louisiana',me:'Maine',md:'Maryland',ma:'Massachusetts',mi:'Michigan',mn:'Minnesota',ms:'Mississippi',mo:'Missouri',mt:'Montana',ne:'Nebraska',nv:'Nevada',nh:'New Hampshire',nj:'New Jersey',nm:'New Mexico',ny:'New York',nc:'North Carolina',nd:'North Dakota',oh:'Ohio',ok:'Oklahoma',or:'Oregon',pa:'Pennsylvania',pr:'Puerto Rico',ri:'Rhode Island',sc:'South Carolina',sd:'South Dakota',tn:'Tennessee',tx:'Texas',ut:'Utah',vt:'Vermont',va:'Virginia',wa:'Washington',wv:'West Virginia',wi:'Wisconsin',wy:'Wyoming'};
 const REG={};for(const[k,n]of Object.entries(ST))REG[k]={id:k,name:n,abbr:k.toUpperCase()};
-REG.us={id:'us',name:'the U.S.',label:'United States (state averages)',conus:1};
+REG.us={id:'us',name:'the U.S.',label:'United States',conus:1};
 const AB2FIPS={AL:'01',AK:'02',AZ:'04',AR:'05',CA:'06',CO:'08',CT:'09',DE:'10',DC:'11',FL:'12',GA:'13',HI:'15',ID:'16',IL:'17',IN:'18',IA:'19',KS:'20',KY:'21',LA:'22',ME:'23',MD:'24',MA:'25',MI:'26',MN:'27',MS:'28',MO:'29',MT:'30',NE:'31',NV:'32',NH:'33',NJ:'34',NM:'35',NY:'36',NC:'37',ND:'38',OH:'39',OK:'40',OR:'41',PA:'42',RI:'44',SC:'45',SD:'46',TN:'47',TX:'48',UT:'49',VT:'50',VA:'51',WA:'53',WV:'54',WI:'55',WY:'56',PR:'72'};
 const FIPS2AB=Object.fromEntries(Object.entries(AB2FIPS).map(([a,f])=>[f,a]));
-const STYLES=[['NOAA GFS','GFS','--c1',''],['NOAA GEFS','GEFS (mean)','--c1','6 4'],['NOAA HRRR','HRRR','--c2',''],['NOAA RRFS, virtual','RRFS','--c3',''],['NOAA RRFS ENS, virtual','RRFS ENS (mean)','--c3','6 4'],['NOAA REFS, virtual','REFS (mean)','--c3','2 3'],['ECMWF IFS ENS','IFS ENS (mean)','--c4','6 4'],['ECMWF AIFS Single','AIFS Single','--c5',''],['ECMWF AIFS ENS','AIFS ENS (mean)','--c5','6 4'],['Google WeatherNext 2, virtual','WeatherNext 2','--c7',''],['ECCC HRDPS','HRDPS','--c8',''],['Climatology','Climatology','--mute','2 4',1],['Persistence','Persistence','--mute','9 4',1]].map(([id,s,c,d,base])=>({id,s,c,d,base:!!base,ens:/ENS|GEFS|REFS/.test(id)}));
+const TIERS={raw:'Raw single runs', ensemble:'Ensembles', station:'Station-trained'};
+const corrected=()=>S.m.endsWith('_bc');
+const isChance=()=>['ETS','HSS'].includes(S.m);
+const modelLabel=m=>m.id==='Climatology'&&isChance()?'Chance reference':m.s;
 let MS=[], MSI={};
 function configureModels(meta) {
- const byName=new Map(STYLES.map(m=>[m.id,m]));
- const order=[...byName.keys(), ...meta.order.filter(name=>!byName.has(name))];
- MS=order.filter(id=>meta.registry[id]?.enabled).map(id=>byName.get(id) ??
-   {id,s:meta.registry[id].source,c:'--mute',d:'',base:meta.registry[id].reference,ens:false});
- MSI=Object.fromEntries(MS.map(m=>[m.id,m]));
+  if (meta.schema!==3) throw Error('Update the score files to version 3');
+  const styles=['--c1','--c5','--c4','--c3','--c7','--c8','--c2','--c6'];
+  const current=meta.order.filter(id=>{
+    const item=meta.registry[id];
+    if(!item?.enabled)return false;
+    if(item.reference)return !corrected();
+    if(S.m.startsWith('CRPS') && item.category!=='Ensemble')return false;
+    return item.tier===S.tier;
+  });
+  MS=current.map((id,i)=>{
+    const item=meta.registry[id],ens=item.tier==='ensemble';
+    return {id,s:item.label,c:item.reference?'--mute':styles[i%styles.length],
+      d:item.reference?(id==='Persistence'?'9 4':'2 4'):ens?'6 3':'',base:item.reference,ens,kind:item.category};
+  });
+  MSI=Object.fromEntries(MS.map(m=>[m.id,m]));
+  S.shown=new Set(current);
+  if(!MSI[S.ref]) S.ref=current.includes('NOAA GFS')?'NOAA GFS':current[0];
+  if(!MSI[S.mapModel]) S.mapModel=S.ref;
 }
 // forecast length (hours) of short-range models; dynamical.org scores only lead days a model covers completely
 const HOURS={'NOAA HRRR':48,'NOAA RRFS, virtual':84,'NOAA RRFS ENS, virtual':60,'NOAA REFS, virtual':60,'ECCC HRDPS':48};
 const naWhy=(m,i)=>HOURS[m.id]&&(i+1)*24>HOURS[m.id]?`${m.s} runs to ${HOURS[m.id]} h, so day ${i} (hours ${i*24}–${i*24+23}) isn't fully covered. dynamical.org only scores complete lead days.`:'No score for this lead day.';
-const MET={RMSE:{l:'RMSE',b:'lower',r:0,u:1},RMSE_bc:{l:'RMSE, bias-corrected',b:'lower',r:0,u:1},MAE:{l:'MAE',b:'lower',r:0,u:1},MAE_bc:{l:'MAE, bias-corrected',b:'lower',r:0,u:1},Bias:{l:'Bias',b:'target',r:0,u:1},CRPS:{l:'CRPS',b:'lower',r:0,u:1},CRPS_bc:{l:'CRPS, bias-corrected',b:'lower',r:0,u:1},
+const MET={RMSE:{l:'RMSE',b:'lower',r:0,u:1},RMSE_bc:{l:'RMSE · offset-corrected (retrospective)',b:'lower',r:0,u:1},MAE:{l:'MAE',b:'lower',r:0,u:1},MAE_bc:{l:'MAE · offset-corrected (retrospective)',b:'lower',r:0,u:1},Bias:{l:'Bias',b:'target',r:0,u:1},CRPS:{l:'CRPS',b:'lower',r:0,u:1},CRPS_bc:{l:'CRPS · offset-corrected (retrospective)',b:'lower',r:0,u:1},
  ETS:{l:'ETS',b:'higher',r:0,u:0},HSS:{l:'HSS',b:'higher',r:0,u:0},FSS:{l:'FSS',b:'higher',r:0,u:0},FrequencyBias:{l:'Frequency bias',b:'target',r:1,u:0}};
 /* metric guide: rec 1 = recommended starting point, 2 = for specific questions */
 const GUIDE={temperature_2m:[
- ['RMSE',1,'Overall error','Typical size of the miss, with big misses counting extra (square root of the mean squared forecast − observed difference).','0 is perfect; lower is better.','Start here. The headline accuracy number, and the one most scorecards lead with.'],
- ['Bias',1,'Too warm or too cold','Average of forecast − observed. Positive means forecasts run warm; negative, cold.','0 is perfect; closer to 0 is better.','Read it next to RMSE. If bias is a big share of RMSE, the error is a steady offset a forecaster can correct for.'],
- ['RMSE_bc',1,'Error after fixing the offset','RMSE after removing each station\'s 180-day average error for that model.','0 is perfect; lower is better.','The fairest model comparison: it shows the skill left after a simple local calibration, so one model\'s station quirks don\'t decide the ranking.'],
+ ['RMSE',1,'Overall error','Typical size of the miss, with big misses counting extra (square root of the mean squared forecast − observed difference).','0 is perfect; lower is better.','Use this when a few large errors would matter more than many small ones.'],
+ ['Bias',1,'Too warm or too cold','Average of forecast − observed. Positive means forecasts run warm; negative, cold.','0 is perfect; closer to 0 is better.','Compare with RMSE. A large bias suggests a possible offset. Check that it persists on later observations.'],
+ ['RMSE_bc',1,'Overall error','RMSE after removing each station\'s 180-day average error for that model.','0 is perfect; lower is better.','A diagnostic of systematic offsets. The 180-day mean pools all leads and can include observations being scored.'],
  ['CRPS',2,'Ensemble accuracy','Scores the whole spread of ensemble members against what happened, in °C/°F. For single-run models it equals MAE.','0 is perfect; lower is better.','Use when comparing ensembles (GEFS, IFS ENS, AIFS ENS) as probability forecasts, since it rewards a spread that is the right width.'],
  ['MAE',2,'Typical miss','Average size of the miss, every miss counted equally.','0 is perfect; lower is better.','Less swayed by a few big busts than RMSE. Use it when you care about ordinary days more than outliers.'],
- ['MAE_bc',2,'Typical miss after fixing the offset','MAE after removing each station\'s 180-day average error.','0 is perfect; lower is better.','Same idea as RMSE bias-corrected, with every miss weighted equally.'],
- ['CRPS_bc',2,'Ensemble accuracy after fixing the offset','CRPS after removing each station\'s 180-day average error.','0 is perfect; lower is better.','Compares ensembles once their steady warm or cold offsets are removed.']],
+ ['MAE_bc',2,'Typical miss','MAE after removing each station\'s 180-day average error.','0 is perfect; lower is better.','Same idea as offset-corrected RMSE, with every miss weighted equally.'],
+ ['CRPS_bc',2,'Ensemble accuracy','CRPS after removing each station\'s 180-day average error.','0 is perfect; lower is better.','Compares ensembles once their steady warm or cold offsets are removed.']],
 precipitation_surface:[
  ['ETS',1,'Rain/no-rain skill','Equitable threat score: how well wet 6-hour periods (0.1 mm/h or more) were forecast, after removing the hits a random forecast would get.','−1/3 to 1. 0 is no skill, 1 is perfect; higher is better.','Start here. The standard skill score for whether it rains.'],
  ['FrequencyBias',1,'Rains too often or too rarely','Number of forecast wet periods ÷ number of observed wet periods.','1 is perfect. Above 1 forecasts rain too often; below 1, too rarely.','Read it next to ETS. A model can lift ETS by forecasting rain too often, and this shows it.'],
@@ -42,7 +58,7 @@ precipitation_surface:[
  ['CRPS',2,'Ensemble rain accuracy','Scores the spread of ensemble rain forecasts against what fell. For single-run models it equals MAE.','0 is perfect; lower is better.','Use when comparing ensembles as probability forecasts of rain amount.']]};
 const gfor=(v,m)=>(GUIDE[v]||[]).find(g=>g[0]===m);
 const VARL={temperature_2m:'2-m temperature',precipitation_surface:'precipitation'};
-const S={lmode:'abs',region:'us',_st:null,v:'temperature_2m',m:'RMSE',w:90,lead:1,units:'si',ref:'NOAA GFS',mapModel:'NOAA GFS',station:null,shown:new Set(['NOAA GFS','NOAA GEFS','NOAA HRRR','NOAA RRFS, virtual','ECMWF IFS ENS','ECMWF AIFS Single','ECMWF AIFS ENS','Google WeatherNext 2, virtual','Climatology','Persistence']),hover:null,group:'all',scmode:'score'};
+const S={tier:'raw',lmode:'abs',region:'us',_st:null,v:'temperature_2m',m:'RMSE',w:90,lead:1,units:'si',ref:'NOAA GFS',mapModel:'NOAA GFS',station:null,shown:new Set(),hover:null,group:'all',scmode:'score'};
 let META,STATES,NC={},R=null,VM,W,L;const STC={};const hasSt=()=>!!(R&&!R.conus&&Object.keys(NC).length);
 
 /* ---------- data access ---------- */
@@ -53,7 +69,7 @@ const series=(obj,model)=>seriesX(obj,model,S.v,S.m,S.w,1);
 // terrain groups: NC physiographic regions by elevation; elsewhere elevation thirds
 function groupsFor(){if(!R||R.conus)return[];const sts=META.stations.filter(s=>s.state===R.abbr&&NC[s.id]);if(sts.length<9)return[];
  const elev=s=>(STI[s.id]&&STI[s.id].elev)??NaN;
- if(R.abbr==='NC')return[['mtn','Mountains (above 450 m)',s=>elev(s)>=450],['pied','Piedmont (90–450 m)',s=>elev(s)>=90&&elev(s)<450],['coast','Coastal Plain (below 90 m)',s=>elev(s)<90]].map(([k,l,f])=>({k,l,ids:sts.filter(f).map(s=>s.id)})).filter(g=>g.ids.length>=3);
+ if(R.abbr==='NC')return[['mtn','Mountains (450 m and up)',s=>elev(s)>=450],['pied','Piedmont (90–450 m)',s=>elev(s)>=90&&elev(s)<450],['coast','Coastal Plain (below 90 m)',s=>elev(s)<90]].map(([k,l,f])=>({k,l,ids:sts.filter(f).map(s=>s.id)})).filter(g=>g.ids.length>=3);
  const e=sts.map(elev).filter(Number.isFinite).sort((a,b)=>a-b);if(e.length<9)return[];const t1=e[Math.floor(e.length/3)],t2=e[Math.floor(2*e.length/3)];const r=x=>Math.round(x);
  return[['low',`Lowest third (below ${r(t1)} m)`,s=>elev(s)<t1],['mid',`Middle third (${r(t1)}–${r(t2)} m)`,s=>elev(s)>=t1&&elev(s)<t2],['high',`Highest third (above ${r(t2)} m)`,s=>elev(s)>=t2]].map(([k,l,f])=>({k,l,ids:sts.filter(f).map(s=>s.id)})).filter(g=>g.ids.length>=3)}
 const curGroup=()=>S.group==='all'?null:groupsFor().find(g=>g.k===S.group)||null;
@@ -63,9 +79,10 @@ async function loadSupport(id) {
   const response = await fetch('data/support/' + id + '.bin');
   if (!response.ok) throw Error('Missing matched scores for ' + id);
   const data = await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).json();
-  if (data.schema !== 2 || data.digest !== META.statistics_sha256 ||
+  if (data.schema !== 3 || data.digest !== META.statistics_sha256 ||
       JSON.stringify(data.order) !== JSON.stringify(META.order) ||
-      !data.minimum || !data.skill || !(id === 'US' ? data.pairs : data.stations)) {
+      !data.minimum || !data.skill || !data.n || !data.samples || !data.eligible ||
+      !(id === 'US' ? data.pairs && data.states && ['AK','HI','PR'].every(k=>data.outside?.[k]) : data.stations && data.groups)) {
     throw Error('Mismatched score data for ' + id);
   }
   return SUPPORT[id] = data;
@@ -85,12 +102,14 @@ function paired(sc, model, ref, i) {
   const stats = support(sc), k = cellIndex(i), scale = META.scale[vmIndex()];
   const a = META.order.indexOf(model), b = META.order.indexOf(ref);
   if (!stats || a < 0 || b < 0 || a === b) return null;
-  let n = 0, x = 0, y = 0, w = 0, sig = false;
+  let n = 0, x = 0, y = 0, w = 0, sig = false, direction = 0, samples = 0, referenceSamples = 0;
   if (sc.kind === 'us') {
     const p = stats.pairs[Math.min(a,b) + '/' + Math.max(a,b)];
     if (!p || !p[0][k]) return null;
     n = p[0][k]; x = p[a<b ? 1 : 2][k]; y = p[a<b ? 2 : 1][k];
     w = p[a<b ? 3 : 4][k]; sig = !!p[5][k];
+    direction=p[5][k]*(a<b ? 1 : -1);
+    samples=p[a<b?6:7][k]; referenceSamples=p[a<b?7:6][k];
   } else {
     let sum = 0n, squares = 0n;
     const target = MET[S.m], loss = t => target.b === 'lower' ? t :
@@ -102,13 +121,15 @@ function paired(sc, model, ref, i) {
           !(row.__counts[b]?.[k] >= stats.minimum[b][k])) continue;
       const left = Math.round(u*scale), right = Math.round(v*scale);
       const d = BigInt(loss(left) - loss(right));
+      samples+=row.__counts[a][k]; referenceSamples+=row.__counts[b][k];
       x += left; y += right; n++; if (d < 0n) w++;
       sum += d; squares += d*d;
     }
     if (!n) return null;
     sig = n >= 5 && BigInt(n+3)*sum*sum > 4n*BigInt(n)*squares;
+    direction=sig?Math.sign(Number(sum)):0;
   }
-  return {n, w, sig, p:w/n, value:cv(x/(n*scale)), reference:cv(y/(n*scale))};
+  return {n, w, sig, direction, samples, referenceSamples, p:w/n, value:cv(x/(n*scale)), reference:cv(y/(n*scale))};
 }
 async function loadStations(abbr){if(STC[abbr])return STC[abbr];const d=await fetch(`data/st/${abbr}.json`).then(r=>{if(!r.ok)throw new Error(abbr);return r.json()});
  const support = await loadSupport(abbr);
@@ -116,18 +137,18 @@ async function loadStations(abbr){if(STC[abbr])return STC[abbr];const d=await fe
  const lay={vm:d.vm,windows:d.windows},per=d.windows.length*d.leads.length,out={};
  for(const[sid,ms]of Object.entries(d.s)){const o={__f:lay};for(const[m,str]of Object.entries(ms)){const parts=str.split(','),arr=new Float64Array(parts.length);for(let i=0;i<parts.length;i++){const sc=d.scale[Math.floor(i/per)];arr[i]=parts[i]===''?NaN:+parts[i]/sc}o[m]=arr}out[sid]=o}
  for (const [id,row] of Object.entries(out)) {
-   row.__counts = {}; row.__skill = {};
-   for (const [j,[counts,,skill]] of Object.entries(support.stations[id])) {
+   row.__counts = {}; row.__skill = {}; row.__flags={};
+   for (const [j,[counts,flags,skill]] of Object.entries(support.stations[id])) {
      row.__counts[j] = counts.split(',').map(x=>x==='' ? -1 : +x);
-     row.__skill[j] = skill;
+     row.__skill[j] = skill; row.__flags[j]=flags;
    }
  }
  return STC[abbr]=out}
 function cv(x){if(S.units!=='us'||!MET[S.m].u)return x;return S.v==='temperature_2m'?x*1.8:x/25.4}
 function unit(){if(!MET[S.m].u)return'';return S.v==='temperature_2m'?(S.units==='us'?' °F':' °C'):(S.units==='us'?' in/day':' mm/day')}
-const dec=()=>!MET[S.m].u?2:S.v==='temperature_2m'?2:S.units==='us'?3:2;
+const dec=()=>2;
 const fmt=v=>Number.isFinite(v)?(S.m==='Bias'&&v>0?'+':'')+v.toFixed(dec()):'—';
-function covers(model,scope){return !!META.registry[model]?.enabled}
+function covers(model,scope){return !!MSI[model]}
 function scope(){if(S.station&&NC[S.station])return{kind:'station',obj:NC[S.station],name:stName(S.station)};if(R&&R.conus)return{kind:'us',obj:STATES.US,name:'the U.S.'};const a=REG[S.region].abbr,g=curGroup();
  if(g)return{kind:'state',abbr:a,obj:SUPPORT[a].groups[g.k].scores,name:`${REG[S.region].name}'s ${g.l.replace(/ \(.*\)/,'').toLowerCase()}`,group:g};return{kind:'state',abbr:a,obj:STATES[a],name:REG[S.region].name}}
 const models=sc=>MS.filter(m=>META.registry[m.id]?.enabled&&S.shown.has(m.id)&&covers(m.id,sc)&&series(sc.obj,m.id));
@@ -171,30 +192,26 @@ const midColor=()=>{probe.style.color='var(--mid)';return getComputedStyle(probe
 /* ---------- map ---------- */
 function drawMap(){const el=$('#map');if(!R)return;if(!R.feats||!R.feats.length){el.innerHTML='<p class="msg">The map could not load. The scores below still work.</p>';return}
  const W0=el.clientWidth||800,G=fitProj(R,W0,6),path=G.path,proj=G.proj,H0=G.H;
- const mm=S.mapModel,BEST=mm==='__best';const fills=new Map(),bestOf=new Map();let vals=[];
- if(R.conus){for(const f of R.feats){const a=FIPS2AB[f.id];if(BEST){bestOf.set(f.id,a&&STATES[a]?bestAt(STATES[a],{kind:'state',abbr:a}):null);continue}const se=a&&series(STATES[a],mm);const v=se?se[S.lead]:NaN;fills.set(f.id,v);vals.push(v)}}
- else if(hasSt()){for(const st of R.stations){if(BEST){st.best=NC[st.id]&&bestAt(NC[st.id],{kind:'station'});continue}const se=series(NC[st.id],mm);st.v=se?se[S.lead]:NaN;vals.push(st.v)}}
- const scl=BEST?null:scaleFor(allVals())||scaleFor(vals),grp=curGroup();
+ const mm=S.mapModel,fills=new Map();let vals=[];
+ if(R.conus){for(const f of R.feats){const a=FIPS2AB[f.id];const se=a&&series(STATES[a],mm);const v=se?se[S.lead]:NaN;fills.set(f.id,v);vals.push(v)}}
+ else if(hasSt()){for(const st of R.stations){const se=series(NC[st.id],mm);st.v=se?se[S.lead]:NaN;vals.push(st.v)}}
+ const scl=scaleFor(allVals())||scaleFor(vals),grp=curGroup();
  let h=`<svg viewBox="0 0 ${W0} ${H0}" role="img" aria-label="Map of ${esc(R.label||R.name)}">`;
- R.feats.forEach((f,i)=>{const v=fills.get(f.id),bm=bestOf.get(f.id),c=R.conus&&scl?scl.col(v):bm?`var(${bm.c})`:null;h+=`<path class="f" data-i="${i}" d="${path(f)}"${c?` style="fill:${c}${bm&&bm.ens?';fill-opacity:.45':''}"`:''}/>`});
+ R.feats.forEach((f,i)=>{const v=fills.get(f.id),c=R.conus&&scl?scl.col(v):null;h+=`<path class="f" data-i="${i}" d="${path(f)}"${c?` style="fill:${c}"`:''}/>`});
  h+=`<path class="mesh" d="${path(R.inner)||''}"/>`+(R.conus?'':`<path class="outline" d="${path(R.outline)||''}"/>`);
  if(!R.conus){for(const st of R.stations){const xy=proj([st.lon,st.lat]);if(!xy)continue;const[x,y]=xy,c=hasSt()&&scl?scl.col(st.v):null;
-  const bm=BEST&&st.best,dim=grp&&!grp.ids.includes(st.id)?';opacity:.25':'',on=S.station===st.id||S.hover===st.id;
-  h+=bm?`<circle class="st${on?' on':''}" data-id="${esc(st.id)}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${S.station===st.id?8:6}" style="fill:${bm.ens?'var(--bg)':`var(${bm.c})`};stroke:var(${bm.c});stroke-width:${bm.ens?3:2}${dim}"/>`
-   :`<circle class="st${on?' on':''}" data-id="${esc(st.id)}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${S.station===st.id?8:6}" style="fill:${c||'var(--mute)'}${dim}"/>`}}
+  const dim=grp&&!grp.ids.includes(st.id)?';opacity:.25':'',on=S.station===st.id||S.hover===st.id;
+  h+=`<circle class="st${on?' on':''}" data-id="${esc(st.id)}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${S.station===st.id?8:6}" style="fill:${c||'var(--mute)'}${dim}"/>`}}
  el.innerHTML=h+'</svg>';
  el.querySelectorAll('circle').forEach(c=>{c.onpointermove=e=>stationTip(c.dataset.id,e);c.onpointerleave=hideTip;c.onclick=()=>{if(NC[c.dataset.id]){S.station=S.station===c.dataset.id?null:c.dataset.id;renderAll()}}});
  el.querySelectorAll('path.f').forEach(p=>{const f=R.feats[+p.dataset.i];p.onpointermove=e=>{if(R.conus){const a=FIPS2AB[f.id];const rows=a&&STATES[a]?models({kind:'state',abbr:a,obj:STATES[a]}).map(m=>[m,series(STATES[a],m.id)[S.lead]]).filter(r=>Number.isFinite(r[1])).sort((x,y)=>dist(x[1])-dist(y[1])):[];
-   showTip(`<b>${esc(f.properties.name)}</b>`+(rows.length?`<div style="margin-top:4px">${esc(MET[S.m].l)}, day ${S.lead}, best first</div>`:'')+rows.map(([m,v])=>`<div class="k"><span>${esc(m.s)}</span><span>${fmt(v)}</span></div>`).join(''),e.clientX,e.clientY)}else showTip(`<b>${esc(countyName(f,R.abbr))}</b>`,e.clientX,e.clientY)};p.onpointerleave=hideTip;
+   showTip(`<b>${esc(f.properties.name)}</b>`+(rows.length?`<div style="margin-top:4px">${esc(MET[S.m].l)}, day ${S.lead}</div>`:'')+rows.map(([m,v])=>`<div class="k"><span>${esc(modelLabel(m))}</span><span>${fmt(v)} · ${sampleText(coverage({kind:"state",abbr:a},m.id))}</span></div>`).join(''),e.clientX,e.clientY)}else showTip(`<b>${esc(countyName(f,R.abbr))}</b>`,e.clientX,e.clientY)};p.onpointerleave=hideTip;
   if(R.conus)p.onclick=()=>{const a=FIPS2AB[f.id];if(a&&REG[a.toLowerCase()])setRegion(a.toLowerCase())}});
  // legend
- if(BEST){const cnt={};const list=R.conus?[...bestOf.values()]:R.stations.map(s=>s.best);list.forEach(b=>{if(b)cnt[b.id]=(cnt[b.id]||0)+1});const tot=Object.values(cnt).reduce((a,b)=>a+b,0);
-  $('#maplegend').innerHTML=tot?`<div class="note">Best ${esc(MET[S.m].l)} at day ${S.lead}, among the models shown${R.conus?' (state averages)':''}</div>`+MS.filter(m=>cnt[m.id]).sort((a,b)=>cnt[b.id]-cnt[a.id]).map(m=>`<div class="lrow"><svg width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="5.5" fill="${m.ens?'var(--bg)':`var(${m.c})`}" stroke="var(${m.c})" stroke-width="${m.ens?3:2}"/></svg><span>${esc(m.s)}</span><b>${cnt[m.id]} of ${tot}</b></div>`).join('')+`<p class="note">Rings are ensemble means; solid dots are single runs.${R.conus?' Lighter fills are ensemble means.':''} Hide models with the buttons above to compare a smaller set.</p>`:'<p class="note">No scores at this lead day.</p>';
-  $('#maptitle').textContent=R.conus?'Best model by state':'Best model at each station';$('#mapnote').textContent=R.conus?'Click a state to open it.':`${R.stations.length} scored stations. Hover for every model's score; click one to score that station alone.`;return}
- const mn=MSI[mm]?MSI[mm].s:mm,shown=R.conus?'state averages':hasSt()?'each station':'';
+ const mn=MSI[mm]?modelLabel(MSI[mm]):mm,shown=R.conus?'state averages':hasSt()?'each station':'';
  $('#maplegend').innerHTML=scl&&shown?`<div class="note">${esc(mn)} · ${esc(MET[S.m].l)}${esc(unit())} · day ${S.lead} · ${esc(shown)}</div><div class="ramp">${scl.cols.map(c=>`<i style="background:${c}"></i>`).join('')}</div><div class="rlab"><span>${fmt(scl.lo)}</span><span>${scl.div?(MET[S.m].r===0?'0':'1'):''}</span><span>${fmt(scl.hi)}</span></div><p class="note">${legendWords()}</p>`:`<p class="note">${R.conus||hasSt()?'No scores for this model at this lead day. Try another model, lead day or window.':'Station scores for this state did not load. The scorecard below shows the state average.'}</p>`;
  $('#maptitle').textContent=R.conus?'State averages':'ASOS stations';
- $('#mapnote').textContent=R.conus?'Click a state to open it.':`${R.stations.length} scored stations. Hover for every model's score; click one to score that station alone.`}
+ $('#mapnote').textContent=R.conus?'Click a state to open it.':`${vals.filter(Number.isFinite).length} of ${R.stations.length} stations have a ${mn} score. Select a station to inspect it.`}
 function allVals(){const out=[];const mods=MS.filter(m=>(S.shown.has(m.id)&&!m.base)||m.id===S.mapModel);
  if(R.conus){for(const a of Object.keys(STATES))if(a!=='US')for(const m of mods){const se=series(STATES[a],m.id);if(se)out.push(se[S.lead])}}
  else if(hasSt()){for(const id of Object.keys(NC))for(const m of mods){const se=series(NC[id],m.id);if(se)out.push(se[S.lead])}}
@@ -203,43 +220,63 @@ function legendWords(){const c=MET[S.m];if(c.b==='target'){if(S.m==='Bias')retur
  const w=isDark()?'Paler':'Darker';return c.b==='lower'?w+' is a larger error. The scale is shared by every model, so switching models compares like with like.':w+' is more skill. The scale is shared by every model.'}
 function stationTip(id,e){const sc={kind:'station',obj:NC[id]};const st=STI[id];
  const rows=NC[id]?models(sc).map(m=>[m,series(NC[id],m.id)[S.lead]]).filter(r=>Number.isFinite(r[1])).sort((a,b)=>dist(a[1])-dist(b[1])):[];
- showTip(`<b>${esc(stName(id))}</b><div>${esc(st&&st.county?st.county+(st.state==='LA'?' Parish':st.state==='AK'?'':' County'):'')}</div>`+(rows.length?`<div style="margin-top:4px">${esc(MET[S.m].l)}, day ${S.lead}, best first</div>`+rows.map(([m,v])=>`<div class="k"><span>${esc(m.s)}</span><span>${fmt(v)}</span></div>`).join(''):''),e.clientX,e.clientY)}
+ showTip(`<b>${esc(stName(id))}</b><div>${esc(st&&st.county?st.county+(st.state==='LA'?' Parish':st.state==='AK'?'':' County'):'')}</div>`+(rows.length?`<div style="margin-top:4px">${esc(MET[S.m].l)}, day ${S.lead}</div>`+rows.map(([m,v])=>`<div class="k"><span>${esc(modelLabel(m))}</span><span>${fmt(v)} · ${sampleText(coverage(sc,m.id))}</span></div>`).join(''):''),e.clientX,e.clientY)}
 function showTip(h,x,y){tip.innerHTML=h;tip.style.display='block';const r=tip.getBoundingClientRect();tip.style.left=Math.max(8,Math.min(innerWidth-r.width-8,x+14))+'px';tip.style.top=Math.max(8,y-r.height-12)+'px'}
 function hideTip(){tip.style.display='none'}
 
 /* ---------- scorecard, charts ---------- */
-const BLUE=['#1757ac','#519ced','#9dc8f7','#cce3fd'],RED=['#a3191a','#ec4647','#f59a9a','#fcd3d3'];
-function rel(v,r){const a=dist(v),b=dist(r);if(!isFinite(a)||!isFinite(b))return NaN;const c=MET[S.m];const base=c.b==='lower'?Math.max(Math.abs(r),1e-9):c.b==='higher'?Math.max(Math.abs(r),.02):Math.max(Math.abs(r-c.r),.05*(c.r||Math.abs(r)||1));return(a-b)/base}
-function relColor(p){if(!Number.isFinite(p))return[null,null];const a=Math.abs(p),i=a>=.5?0:a>=.25?1:a>=.1?2:a>=.03?3:-1;if(i<0)return['var(--mid)',null];return[(p<0?BLUE:RED)[i],i<2?'#fff':'#111']}
+// Loss differences remain defined even for a zero chance reference.
+const difference=(v,r)=>Number.isFinite(v)&&Number.isFinite(r)?dist(v)-dist(r):NaN;
+function shade(direction){
+ if(!Number.isFinite(direction))return [null,null];
+ return direction===0?['var(--mid)',null]:[direction<0?'#cce3fd':'#fcd3d3','#111'];
+}
 const swatch=m=>`<svg width="22" height="10" aria-hidden="true"><line x1="1" x2="21" y1="5" y2="5" stroke="var(${m.c})" stroke-width="3" stroke-dasharray="${m.d}" stroke-linecap="${m.d?'butt':'round'}"/></svg>`;
 function renderScores(){const sc=scope(),ms=models(sc),ref=ms.find(m=>m.id===S.ref)||ms[0];
- $('#ref').innerHTML=ms.map(m=>`<option value="${esc(m.id)}"${ref&&m.id===ref.id?' selected':''}>${esc(m.s)}</option>`).join('');
+ if(ref)S.ref=ref.id;
+ $('#ref').innerHTML=ms.map(m=>`<option value="${esc(m.id)}"${ref&&m.id===ref.id?' selected':''}>${esc(modelLabel(m))}</option>`).join('');
  const su=sc.kind!=='station'&&support(sc),unitW='stations';
+ if(!su)S.scmode='score';
+ $('#scmode [data-s=win]').disabled=!su;
+ $('#scmode [data-s=win]').setAttribute?.('aria-pressed',S.scmode==='win');
+ $('#scmode [data-s=score]').setAttribute?.('aria-pressed',S.scmode==='score');
  const compare=(m,i)=>su&&ref&&m!==ref ? paired(sc,m.id,ref.id,i) : null;
- $('#scnote').textContent=`${MET[S.m].l}${unit()} for ${sc.name}, by lead day. Each comparison uses stations shared with its reference. Blue cells beat ${ref?ref.s:'the reference'}, red cells trail it; darker means a bigger gap.`+(S.scmode==='win'&&su?` Win rate: the share of ${unitW} where each model beat ${ref?ref.s:'the reference'}. Above 50% (blue) means it won more often than not.`:su?` Cells are shaded only where the gap holds up across ${unitW} (paired consistency check); grey means the difference could be noise.`:sc.kind==='station'?' A single station has no significance test, so treat small gaps with care.':' No significance test for this window.');
+ $('#scnote').textContent=MET[S.m].l+unit()+' · '+sc.name+'. '+(S.scmode==='win'?
+  'Share of paired stations where the model improved on the reference. Ties stay in the denominator.':
+  su?'Each comparison uses shared stations. The reference row shows its overall score. Hover for the paired reference and both sample counts.':
+  'One station. Shading shows differences only.')+
+  (isChance()?' Climatology is the chance reference (0 by definition).':'');
  const rv=ref?series(sc.obj,ref.id):[];
  $('#sc').innerHTML=`<thead><tr><th>Model</th>${L.map(d=>`<th>Day ${d}</th>`).join('')}</tr></thead><tbody>${ms.map(m=>{const vs=series(sc.obj,m.id);
-  return`<tr${m.base?' class="baserow"':''}><td>${swatch(m)} ${esc(m.s)}</td>${vs.map((v,i)=>{const tst=compare(m,i);if(su&&m!==ref)v=tst?.value;if(!Number.isFinite(v))return`<td class="v na${i===S.lead?' cur':''}" data-i="${i}" tabindex="0" title="${esc(naWhy(m,i))}">—</td>`;const p=m===ref?NaN:rel(v,tst?.reference??rv[i]),ns=tst&&!tst.sig,[bg,fg]=ns?['var(--mid)',null]:relColor(p);
-   const t=Number.isFinite(p)?`${Math.abs(p*100).toFixed(0)}% ${p<0?'better':'worse'} than ${ref.s}`+(tst?(tst.sig?`, consistent across ${tst.n} ${unitW}`:`, not consistent across ${tst.n} ${unitW}`):''):m===ref?'reference':'';
+  return`<tr${m.base?' class="baserow"':''}><td>${swatch(m)} ${esc(modelLabel(m))}</td>${vs.map((v,i)=>{const tst=compare(m,i);if(su&&m!==ref)v=tst?.value;if(!Number.isFinite(v))return`<td class="v na${i===S.lead?' cur':''}" data-i="${i}" tabindex="0" title="${esc(coverage(sc,m.id,i).reason||naWhy(m,i))}">—</td>`;const direction=tst?.direction??(m===ref?NaN:Math.sign(difference(v,rv[i])));
+   const [bg,fg]=shade(direction);
+   const t=m===ref?'Reference row on its own set':tst?
+     (direction===0?'Inconclusive':'Consistent advantage for '+(direction<0?modelLabel(m):modelLabel(ref))+' across '+countText(tst)):'Single station';
    if(S.scmode==='win'){if(m===ref)return`<td class="v${i===S.lead?' cur':''}" tabindex="0" data-i="${i}" title="reference">ref</td>`;const wr=tst;if(!wr||wr.n<3)return`<td class="v na${i===S.lead?' cur':''}" data-i="${i}" tabindex="0">—</td>`;
-    const q=wr.p-.5,[b2,f2]=Math.abs(q)<.05?['var(--mid)',null]:relColor(-2*q);
-    return`<td class="v${i===S.lead?' cur':''}" tabindex="0" data-i="${i}" title="${esc(`Better than ${ref.s} at ${wr.w} of ${wr.n} ${unitW}`)}" style="background:${b2};${f2?'color:'+f2:''}">${Math.round(wr.p*100)}%</td>`}
-   const j=META.order.indexOf(m.id),k=cellIndex(i);
-   const partial=su&&!rankable(sc,m.id,i);
-   const supportText=su?' · '+(tst?.n??su.n[j][k])+' stations'+(tst?' · paired '+ref.s+' '+fmt(tst.reference):''):'';
-   const label=partial?'partial coverage — not ranked ('+su.n[j][k]+')':'';
-   return`<td class="v${i===S.lead?' cur':''}" data-i="${i}" tabindex="0" title="${esc(t+supportText)}" style="${bg?'background:'+bg+';':''}${fg?'color:'+fg:''}">${fmt(v)}${partial?'<small> '+label+'</small>':''}</td>`}).join('')}</tr>`}).join('')}</tbody>`;
- if(S.scmode==='win'&&!su)$('#scnote').textContent+=' Win rate needs station-level scores, which aren\'t available for this view.';
- $('#sclegend').innerHTML='<span>Better ←</span>'+['50%+','25%','10%','3%','±3%','3%','10%','25%','50%+'].map((t,i)=>`<span><span class="sw" style="--c:${i<4?BLUE[i]:i===4?'var(--mid)':RED[8-i]}"></span>${t}</span>`).join('')+'<span>→ Worse</span>';
- $('#leg1').innerHTML=ms.map(m=>`<span>${swatch(m)}${esc(m.s)}</span>`).join('');
+    const delta=2*wr.w-wr.n,[b2,f2]=shade(Math.abs(delta)*10<wr.n?0:-Math.sign(delta));
+    return`<td class="v${i===S.lead?' cur':''}" tabindex="0" data-i="${i}" title="${esc(`Better than ${modelLabel(ref)} at ${wr.w} of ${wr.n} ${unitW} · ${num(wr.samples)} samples · reference ${num(wr.referenceSamples)} samples`)}" style="background:${b2};${f2?'color:'+f2:''}">${(wr.p*100).toFixed(2)}%<small>n=${num(wr.n)}</small></td>`}
+   const partial=su&&!m.base&&!rankable(sc,m.id,i);
+   const count=tst||coverage(sc,m.id,i);
+   const supportText=' · '+sampleText(count)+(tst?' · paired '+modelLabel(ref)+' '+fmt(tst.reference)+' · '+num(tst.referenceSamples)+' samples':'');
+   const label=partial?' · partial':'';
+   return`<td class="v${i===S.lead?' cur':''}" data-i="${i}" tabindex="0" title="${esc(t+supportText)}" style="${bg?'background:'+bg+';':''}${fg?'color:'+fg:''}">${fmt(v)}<small>n=${num(count.n)}${label}</small></td>`}).join('')}</tr>`}).join('')}</tbody>`;
+ // Keep the selected day visible behind the pinned model column.
+ const table=$('#sc'),scroll=table.parentElement,cell=table.querySelector('td.cur');
+ if(scroll&&cell){
+   const fixed=table.querySelector('th').offsetWidth,box=scroll.getBoundingClientRect(),col=cell.getBoundingClientRect();
+   if(col.right>box.right||col.left<box.left+fixed)scroll.scrollLeft+=col.left-box.left-fixed-(scroll.clientWidth-fixed-col.width)/2;
+ }
+ $('#sclegend').textContent=S.scmode==='win'?'Blue ≥55% · grey between 45% and 55% · red ≤45%':
+   su?'Blue indicates a consistent advantage. Grey is inconclusive. Red indicates a consistent disadvantage.':'Blue indicates lower loss. Grey marks ties. Red indicates higher loss.';
+ $('#leg1').innerHTML=ms.map(m=>`<span>${swatch(m)}${esc(modelLabel(m))}</span>`).join('');
  $('#ltitle').textContent=`${MET[S.m].l} by lead day`;
  const c=MET[S.m],relv=S.lmode==='rel'&&ref;
  if(S.lmode==='skill'){const cl=series(sc.obj,'Climatology');$('#lnote').textContent=!skillable()?`${MET[S.m].l} is ${S.m==='Bias'||S.m==='FrequencyBias'?'a bias, not an error':'already a skill score (0 = no better than chance)'}, so a skill-vs-climatology view doesn't apply. Switch to RMSE, MAE or CRPS.`:!cl?'No climatology scores for this view.':`Skill vs climatology: 1 − ${/RMSE/.test(S.m)?'MSE ÷ climatology MSE':MET[S.m].l+' ÷ climatology '+MET[S.m].l}, as a percent. 0% is no better than forecasting the normal; 100% is perfect. Click a point to jump to that lead day.`;
-  lineChart($('#leadfig'),{x:L.map(d=>'Day '+d),series:skillable()&&cl?ms.filter(m=>m.id!=='Climatology').map(m=>({name:m.s,c:m.c,d:m.d,vals:skillSeries(sc.obj,m.id)})):[],cur:S.lead,pick:i=>setLead(i),ref:0,lo0:false,fmt:v=>Number.isFinite(v)?Math.round(v)+'%':'—',asc:0,desc:1});return}
- $('#lnote').textContent=relv?`Percent difference in ${MET[S.m].l} from ${ref.s} at each lead day. Below 0 is better, above 0 is worse. Click a point to jump to that lead day.`:'Click a point to jump to that lead day.';
- lineChart($('#leadfig'),relv?{x:L.map(d=>'Day '+d),series:ms.map(m=>({name:m.s,c:m.c,d:m.d,vals:series(sc.obj,m.id).map((v,i)=>{const p=compare(m,i);return su&&m!==ref ? (p?100*rel(p.value,p.reference):NaN) : 100*rel(v,rv[i])})})),cur:S.lead,pick:i=>setLead(i),ref:0,lo0:false,fmt:v=>Number.isFinite(v)?(v>0?'+':'')+v.toFixed(1)+'%':'—',asc:1}
-  :{x:L.map(d=>'Day '+d),series:ms.map(m=>({name:m.s,c:m.c,d:m.d,vals:series(sc.obj,m.id)})),cur:S.lead,pick:i=>setLead(i),ref:c.b==='target'||c.b==='higher'?c.r:null,lo0:c.b!=='target'})}
-const skillable=()=>['RMSE','RMSE_bc','MAE','MAE_bc','CRPS','CRPS_bc'].includes(S.m);
+  lineChart($('#leadfig'),{x:L.map(d=>'Day '+d),series:skillable()&&cl?ms.filter(m=>m.id!=='Climatology').map(m=>({name:modelLabel(m),id:m.id,c:m.c,d:m.d,vals:skillSeries(sc.obj,m.id)})):[],cur:S.lead,pick:i=>setLead(i),ref:0,lo0:false,fmt:v=>Number.isFinite(v)?v.toFixed(2)+'%':'—',asc:0,desc:1});return}
+ $('#lnote').textContent=relv?`Difference in ${MET[S.m].l}${unit()} loss from ${modelLabel(ref)} at each lead day. Below 0 is better, above 0 is worse. Click a point to jump to that lead day.`:'Click a point to jump to that lead day.';
+ lineChart($('#leadfig'),relv?{x:L.map(d=>'Day '+d),series:ms.map(m=>({name:modelLabel(m),id:m.id,c:m.c,d:m.d,vals:series(sc.obj,m.id).map((v,i)=>{const p=compare(m,i);return su&&m!==ref ? (p?difference(p.value,p.reference):NaN) : difference(v,rv[i])})})),cur:S.lead,pick:i=>setLead(i),ref:0,lo0:false,fmt:v=>Number.isFinite(v)?(v>0?'+':'')+v.toFixed(2):'—',asc:1}
+  :{x:L.map(d=>'Day '+d),series:ms.map(m=>({name:modelLabel(m),id:m.id,c:m.c,d:m.d,vals:series(sc.obj,m.id)})),cur:S.lead,pick:i=>setLead(i),ref:c.b==='target'||c.b==='higher'?c.r:null,lo0:c.b!=='target'})}
+const skillable=()=>['RMSE','MAE','CRPS'].includes(S.m);
 function skillSeries(obj, model) {
   const j = META.order.indexOf(model);
   const raw = obj.__skill?.[j] ?? support(scope())?.skill?.[j];
@@ -250,35 +287,88 @@ function skillSeries(obj, model) {
   });
 }
 function horizon(obj,model){const k=skillSeries(obj,model);if(!k.some(Number.isFinite))return null;let d=-1;for(let i=0;i<k.length;i++){if(!Number.isFinite(k[i]))break;if(k[i]>0)d=i;else break}const last=k.reduce((a,v,i)=>Number.isFinite(v)?i:a,-1);return{d,beyond:d===last&&last===L.length-1,last}}
-function renderHead(){const sc=scope(),ms=models(sc).filter(m=>!m.base&&rankable(sc,m.id,S.lead)),ev=ms.map(m=>[m,series(sc.obj,m.id)[S.lead]]).filter(r=>Number.isFinite(r[1])).sort((a,b)=>dist(a[1])-dist(b[1]));
- const per=`the last ${S.w} days through ${new Date(META.period_end+'T12:00:00Z').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})}`;
- $('#subtitle').textContent=`Day-${S.lead} ${VARL[S.v]} forecasts for ${sc.name}, scored by ${MET[S.m].l} against ASOS observations over ${per}.`;
- if(!ev.length){$('#title').textContent=`No ${MET[S.m].l} scores at day ${S.lead} for the models shown`;$('#figs').innerHTML='';return}
- const[best,bv]=ev[0],gfs=ev.find(r=>r[0].id==='NOAA GFS'),worst=ev[ev.length-1];
- $('#title').textContent=`${best.s} had the best ${VARL[S.v]} ${MET[S.m].l} ${sc.kind==='station'?'at '+stName(S.station):'in '+sc.name} at day ${S.lead}`;
- const nst=sc.kind==='station'?1:sc.kind==='us'?META.stations.length:META.stations.filter(s=>s.state===sc.abbr).length;
- const figs=[[fmt(bv)+unit(),`Best: ${best.s}`],gfs&&gfs[0]!==best?[fmt(gfs[1])+unit(),`GFS (${Math.abs(rel(gfs[1],bv)*100).toFixed(0)}% behind)`]:null,(()=>{const d2=S.lead<=2?Math.min(5,L.length-1):0,e2=ms.filter(m=>rankable(sc,m.id,d2)).map(m=>[m,series(sc.obj,m.id)[d2]]).filter(r=>Number.isFinite(r[1])).sort((a,b)=>dist(a[1])-dist(b[1]));return e2.length?[fmt(e2[0][1])+unit(),`Best at day ${d2}: ${e2[0][0].s}`]:[fmt(worst[1])+unit(),`Last of ${ev.length}: ${worst[0].s}`]})(),(()=>{const cl=series(sc.obj,'Climatology');if(skillable()&&cl&&Number.isFinite(cl[S.lead])){const k=skillSeries(sc.obj,best.id)[S.lead];if(Number.isFinite(k))return[Math.round(k)+'%',`${best.s}'s skill vs climatology`]}
-   if(cl&&Number.isFinite(cl[S.lead])){const beat=ev.filter(r=>dist(r[1])<dist(cl[S.lead])).length;return[`${beat} of ${ev.length}`,`models beat climatology (${fmt(cl[S.lead])}${unit()})`]}return[String(nst),nst===1?'ASOS station':'ASOS stations averaged']})()].filter(Boolean);
- $('#figs').innerHTML=figs.map(([a,b])=>`<div class="fig1"><b>${esc(a)}</b><span>${esc(b)}</span></div>`).join('')}
+const num=n=>Number(n).toLocaleString('en-US');
+function coverage(sc,id,i=S.lead,w=S.w,metric=S.m){
+ const j=META.order.indexOf(id);
+ const v=VM.findIndex(([x,m])=>x===S.v&&m===metric);
+ const k=(v*W.length+W.indexOf(w))*L.length+i;
+ if(sc.kind==='station'){
+   const samples=sc.obj?.__counts[j]?.[k];
+   return {n:Number.isFinite(sc.obj?.[id]?.[k])?1:0,samples,reason:META.status_codes[sc.obj?.__flags[j]?.[k]]};
+ }
+ const z=support(sc)??SUPPORT.US?.states[sc.abbr];
+ return {n:z?.n[j]?.[k]??0,samples:z?.samples[j]?.[k]};
+}
+const countText=c=>num(c.n)+(c.n===1?' station':' stations');
+const sampleText=c=>countText(c)+(c.samples>=0?' · '+num(c.samples)+' samples':'');
+const scoreWithN=(v,c)=>`<span title="${esc(sampleText(c))}">${fmt(v)}<small>n=${num(c.n)}</small></span>`;
+function domain(sc,id,i=S.lead){
+ if(sc.kind!=='us'||!id)return sc.name;
+ const j=META.order.indexOf(id), k=cellIndex(i);
+ const outside=SUPPORT.US.outside;
+ const extra=['AK','HI','PR'].filter(a=>outside[a][j][k]>0);
+ return extra.length?'U.S. sample including '+extra.join(' and '):'CONUS';
+}
+function decision(sc,rows) {
+ if(rows.length<2)return {title:rows.length?'One eligible forecast':'No eligible forecasts'};
+ const [first,second]=rows;
+ const pair=sc.kind!=='station'?paired(sc,first.m.id,second.m.id,S.lead):null;
+ const clear=pair?.direction===-1 && dist(first.value)<dist(second.value);
+ if(clear)return {title:first.m.s+' leads '+second.m.s,pair};
+ return {title:'Too close to call',pair,contenders:rows.filter((r,i)=>i<2||sc.kind==='station'||
+   paired(sc,first.m.id,r.m.id,S.lead)?.direction!==-1).map(r=>r.m.s)};
+}
+function renderHead(){
+ const sc=scope(), rows=models(sc).filter(m=>!m.base).map(m=>({
+   m,value:series(sc.obj,m.id)[S.lead],c:coverage(sc,m.id),eligible:rankable(sc,m.id,S.lead)
+ })).filter(r=>Number.isFinite(r.value));
+ const eligible=rows.filter(r=>r.eligible).sort((a,b)=>dist(a.value)-dist(b.value));
+ const result=decision(sc,eligible), pair=result.pair;
+ const first=eligible[0], area=domain(sc,first?.m.id);
+ $('#title').textContent=result.title;
+ $('#subtitle').textContent=[area,TIERS[S.tier],VARL[S.v],MET[S.m].l,'Day '+S.lead,S.w+' days'].join(' · ');
+ const explanation=result.contenders?'Contenders · '+result.contenders.join(', ')+'.':
+   pair?'Consistent advantage across '+countText(pair)+' in the paired comparison.':
+   'At least two eligible forecasts are needed for a comparison.';
+ $('#finding').title=pair?sampleText(pair)+' · runner-up '+num(pair.referenceSamples)+' samples':'';
+ $('#finding').textContent=explanation+(pair&&first.c.n!==pair.n?' The pair shares more stations than the full ranking.':'')+(sc.kind==='station'?' One station cannot establish geographic consistency.':'');
+ $('#tiernote').textContent=corrected()?
+  'Retrospective model offsets pool 180 days across leads and can include observations being scored. Bench fits baseline offsets on earlier observations only, so these baselines are excluded here.':
+  S.tier==='station'?'WeatherNext 3 uses a station-trained prediction head on a 0.05° grid. These are ensemble means.':
+  S.tier==='ensemble'?(S.m==='CRPS'?'Only products with individual members can supply CRPS.':'Scores use the ensemble mean. Choose CRPS to evaluate the full distribution.'):
+  'Single-run forecasts at the nearest grid point. Shared stations can still have different observation times.';
+ $('#figs').innerHTML=[...eligible,...rows.filter(r=>!r.eligible)].map(({m,value,c,eligible})=>
+   `<div class="fig1" title="${esc(sampleText(c))}"><span>${swatch(m)} ${esc(modelLabel(m))}</span><b>${fmt(value)}${unit()}</b><small>${esc(m.kind)} · n=${num(c.n)}</small>${eligible?'':`<small>Partial coverage — not ranked${sc.kind==='us'?' · '+domain(sc,m.id):''}</small>`}</div>`
+ ).join('');
+}
 function fillGroups(){const gs=groupsFor();$('#groupwrap').style.display=gs.length?'':'none';if(!gs.find(g=>g.k===S.group))S.group='all';
  $('#group').innerHTML=`<option value="all">All stations</option>`+gs.map(g=>`<option value="${g.k}"${g.k===S.group?' selected':''}>${esc(g.l)} · ${g.ids.length}</option>`).join('')}
 function renderDeep(){if(!META||!R)return;const sc=scope(),ms=models(sc).filter(m=>!m.base);
  $('#deepnote').textContent=`For ${sc.name}, ${VARL[S.v]}, last ${S.w} days.`;
  // skill horizon
  const ok=skillable()&&series(sc.obj,'Climatology');
- $('#hznote').textContent=ok?`The last lead day at which ${MET[S.m].l} still beats climatology (skill above 0). Longer bars mean useful further ahead. Regional models stop at their forecast length.`:`Needs an error score with a climatology baseline. Pick RMSE, MAE or CRPS${S.v==='precipitation_surface'?' (precipitation MAE or CRPS)':''}.`;
+ $('#hz').parentElement.hidden=!ok;
+ $('#hznote').textContent=ok?`The last consecutive lead from Day 0 with positive ${MET[S.m].l} skill. An end label marks the last available score. Day 9+ means positive through the display limit. Regional models stop at their forecast length.`:`Needs an error score with a climatology baseline. Pick RMSE, MAE or CRPS${S.v==='precipitation_surface'?' (precipitation MAE or CRPS)':''}.`;
  const hz=ok?ms.map(m=>[m,horizon(sc.obj,m.id)]).filter(r=>r[1]):[];hz.sort((a,b)=>(b[1].d+(b[1].beyond?1:0))-(a[1].d+(a[1].beyond?1:0)));
- const pers=ok?horizon(sc.obj,'Persistence'):null;
- $('#hz').innerHTML=hz.map(([m,h])=>`<div class="r"><span>${esc(m.s)}</span><div class="t" style="--c:var(${m.c})"><i style="width:${Math.max(2,(h.d+1)/L.length*100)}%"></i></div><b>${h.d<0?'never':h.beyond?'day 9+':h.d===h.last&&h.last<L.length-1?'day '+h.d+' (end)':'day '+h.d}</b></div>`).join('')+(pers?`<p class="note">Persistence ("same as yesterday") ${pers.d<0?'never beats climatology':'beats climatology through day '+pers.d}.</p>`:'');
+ $('#hz').innerHTML=hz.map(([m,h])=>{
+   const i=Math.max(0,h.d),c=paired(sc,m.id,'Climatology',i)||coverage(sc,m.id,i);
+   const label=h.d<0?'no start':h.beyond?'day 9+':'day '+h.d+(h.d===h.last?' (end)':'');
+   return `<div class="r" title="${esc(sampleText(c))}"><span>${esc(modelLabel(m))}<small>n=${num(c.n)}</small></span><div class="t" style="--c:var(${m.c})"><i style="width:${(h.d+1)/L.length*100}%"></i></div><b>${label}</b></div>`;
+ }).join('');
  // recent vs long-term
  const w1=30,w2=180;const rcRows=ms.map(m=>{const a=seriesX(sc.obj,m.id,S.v,S.m,w1,1),b=seriesX(sc.obj,m.id,S.v,S.m,w2,1);return[m,a&&a[S.lead],b&&b[S.lead]]}).filter(r=>Number.isFinite(r[1])&&Number.isFinite(r[2]));
- $('#rcnote').textContent=rcRows.length?`${MET[S.m].l} at day ${S.lead} over the last 30 days against the last 180. ▲ means better recently, ▼ worse, ≈ within 3%. A big change can mean a model upgrade, or just a different season.`:'Needs both 30- and 180-day scores for this view.';
- $('#rc').innerHTML=rcRows.length?`<thead><tr><th>Model</th><th>30 days</th><th>180 days</th><th>Change</th></tr></thead><tbody>${rcRows.map(([m,a,b])=>{const d=dist(a)-dist(b),pc=Math.abs(b)>1e-9?d/Math.max(Math.abs(dist(b)),1e-9)*100:0,better=d<0;
-  return`<tr><td>${swatch(m)} ${esc(m.s)}</td><td>${fmt(a)}</td><td>${fmt(b)}</td><td class="${Math.abs(pc)<3?'':better?'up':'down'}">${Math.abs(pc)<3?'≈':(better?'▲ ':'▼ ')+Math.abs(pc).toFixed(0)+'%'}</td></tr>`}).join('')}</tbody>`:'';
- // ensemble value: 1 - CRPS / MAE of ensemble mean (same variable, window)
- const ens=MS.filter(m=>m.ens&&covers(m.id,sc)).map(m=>{const c=seriesX(sc.obj,m.id,S.v,'CRPS',S.w,0),a=seriesX(sc.obj,m.id,S.v,'MAE',S.w,0);return[m,c&&c[S.lead],a&&a[S.lead]]}).filter(r=>Number.isFinite(r[1])&&Number.isFinite(r[2])&&r[2]>0);
- $('#ennote').textContent=ens.length?`For ensembles at day ${S.lead}: how much lower the ensemble's CRPS is than the mean's MAE. That gap is what the spread of members adds over a single best guess.`:'No ensemble CRPS for this view.';
- $('#en').innerHTML=ens.map(([m,c,a])=>{const g=100*(1-c/a);return`<div class="r"><span>${esc(m.s)}</span><div class="t" style="--c:var(${m.c})"><i style="width:${Math.max(1,Math.min(100,g*2))}%"></i></div><b>${g.toFixed(0)}%</b></div>`}).join('')}
+ $('#rcnote').textContent=rcRows.length?`${MET[S.m].l} at day ${S.lead} over the last 30 days against the last 180. Negative changes mean lower loss recently. The windows overlap and station sets may differ.`:'Needs both 30- and 180-day scores for this view.';
+ $('#rc').innerHTML=rcRows.length?`<thead><tr><th>Model</th><th>30 days</th><th>180 days</th><th>Change</th></tr></thead><tbody>${rcRows.map(([m,a,b])=>{const d=difference(a,b);
+  return`<tr><td>${swatch(m)} ${esc(modelLabel(m))}</td><td>${scoreWithN(a,coverage(sc,m.id,S.lead,30))}</td><td>${scoreWithN(b,coverage(sc,m.id,S.lead,180))}</td><td>${d.toFixed(2)}</td></tr>`}).join('')}</tbody>`:'';
+ // These two published metrics may have different station sets.
+ const ens=ms.filter(m=>m.ens&&!corrected()&&MET[S.m].u&&S.m!=='Bias').map(m=>[m,...['CRPS','MAE'].map(metric=>
+   seriesX(sc.obj,m.id,S.v,metric,S.w,1)?.[S.lead])]).filter(([,c,a])=>Number.isFinite(c)&&Number.isFinite(a));
+ $('#en').parentElement.hidden=!ens.length;
+ $('#ennote').textContent=`Day ${S.lead} · CRPS scores the distribution and MAE scores its mean. Coverage can differ between columns.`;
+ $('#en').innerHTML=ens.length?`<table><thead><tr><th>Ensemble</th><th>CRPS</th><th>MAE</th></tr></thead><tbody>${ens.map(([m,c,a])=>
+   `<tr><td>${esc(modelLabel(m))}</td><td>${scoreWithN(c,coverage(sc,m.id,S.lead,S.w,'CRPS'))}</td><td>${scoreWithN(a,coverage(sc,m.id,S.lead,S.w,'MAE'))}</td></tr>`
+ ).join('')}</tbody></table>`:'';
+}
 /* ---------- storm case study (gridded MRMS vs models) ---------- */
 const PB=[0.01,0.03,0.05,0.1,0.15,0.2,0.25,0.4,0.5,0.6,0.75,0.9,1,1.25,1.5,1.75,2,2.5,3,3.5,4,5,6,8];
 const PC=['#d6d6d6','#b5b5b5','#8f8f8f','#c3f7bd','#97ec8f','#62d95c','#2fbd3a','#14a020','#1263d1','#2b84ee','#56a8f5','#93cdf9','#fffcc8','#fff09a','#ffd966','#ffbd3d','#ff9a00','#ff5a00','#ff2a00','#d40b00','#a80000','#7a0000','#6b3a2e','#9c6b5e'];
@@ -318,9 +408,9 @@ function drawCase(){if(!CASE||$('#case').hidden||!R||!R.outline)return;const dpr
 function caseHover(e){const c=e.currentTarget,G=c._G;if(!G)return;const g=CASE.fields[0].grid;let best=-1,bd=1e9;
  const key='cent'+c.clientWidth;if(!g[key]){g[key]=[];for(let i=0;i<g.nlat;i++)for(let j=0;j<g.nlon;j++)g[key].push(G.proj([g.lon_w+j*g.d,g.lat_n-i*g.d])||[NaN,NaN])}
  g[key].forEach(([x,y],k)=>{const dd=(x-e.offsetX)**2+(y-e.offsetY)**2;if(dd<bd){bd=dd;best=k}});if(best<0||bd>900)return hideTip();
- if(!caseMask(g)[best])return hideTip();const i=Math.floor(best/g.nlon),j=best%g.nlon,us=S.units==='us',F=v=>Number.isFinite(v)?(us?inch(v).toFixed(2)+' in':v.toFixed(0)+' mm'):'—';
+ if(!caseMask(g)[best])return hideTip();const i=Math.floor(best/g.nlon),j=best%g.nlon,us=S.units==='us',F=v=>Number.isFinite(v)?(us?inch(v).toFixed(2)+' in':v.toFixed(2)+' mm'):'—';
  showTip(`<b>${(g.lat_n-i*g.d).toFixed(2)}°, ${(g.lon_w+j*g.d).toFixed(2)}° (0.25° cell)</b>`+CASE.fields.map(f=>`<div class="k"><span>${esc(f.label.replace(' · NOAA',''))}</span><span>${F(f.grid.a[best])}${f.p1in&&Number.isFinite(f.p1in.a[best])?' · '+Math.round(f.p1in.a[best])+'% ≥1 in':''}</span></div>`).join(''),e.clientX,e.clientY)}
-function caseTable(){const o=CASE.fields[0].grid,m=caseMask(o),us=S.units==='us',U=v=>us?inch(v):v,u=us?' in':' mm',dp=us?2:1;
+function caseTable(){const o=CASE.fields[0].grid,m=caseMask(o),us=S.units==='us',U=v=>us?inch(v):v,u=us?' in':' mm',dp=2;
  const idx=[];for(let k=0;k<m.length;k++)if(m[k]&&Number.isFinite(o.a[k]))idx.push(k);
  const stats=f=>{const a=idx.map(k=>f.grid.a[k]),b=idx.map(k=>o.a[k]),ok=a.map((x,i)=>Number.isFinite(x)&&Number.isFinite(b[i]));const A=a.filter((_,i)=>ok[i]),B=b.filter((_,i)=>ok[i]),n=A.length;
   const mean=x=>x.reduce((p,q)=>p+q,0)/x.length,ma=mean(A),mb=mean(B);let cov=0,va=0,vb=0,se=0;for(let i=0;i<n;i++){cov+=(A[i]-ma)*(B[i]-mb);va+=(A[i]-ma)**2;vb+=(B[i]-mb)**2;se+=(A[i]-B[i])**2}
@@ -331,27 +421,27 @@ function caseTable(){const o=CASE.fields[0].grid,m=caseMask(o),us=S.units==='us'
  const bestOf=k=>{const c=cols.find(x=>x[0]===k);if(!c[3])return null;return rows.reduce((a,r)=>c[3](r[1][k])<c[3](a[1][k])?r:a)[0]};
  $('#casetnote').textContent=`Scored on the 0.25° grid over the ${idx.length} cells whose centres fall inside ${R.name}, against MRMS averaged to the same cells. Bold marks the best model in each column. CSI counts cells where the forecast and MRMS agree on totals of at least 1 or 2 inches.`;
  $('#casetbl').innerHTML=`<thead><tr><th></th>${cols.map(c=>`<th>${c[1]}</th>`).join('')}</tr></thead><tbody><tr class="baserow"><td>MRMS (observed)</td><td>${cols[0][2](ob.mean)}</td><td>${cols[1][2](ob.max)}</td><td colspan="5"></td></tr>${rows.map(([f,st])=>`<tr><td>${esc(f.label)}</td>${cols.map(c=>`<td class="${bestOf(c[0])===f?'best':''}">${c[2](st[c[0]])}</td>`).join('')}</tr>`).join('')}</tbody>`;
- const gc=CASE.gauge_check;$('#casegauge').textContent=gc?`Check on MRMS: at ${gc.n} ${R.name} ASOS stations, its storm totals correlate ${gc.r} with the airport rain gauges (station average ${us?inch(gc.mean_gauge).toFixed(2)+' in':gc.mean_gauge+' mm'} gauged vs ${us?inch(gc.mean_mrms).toFixed(2)+' in':gc.mean_mrms+' mm'} MRMS).`:''}
+ const gc=CASE.gauge_check;$('#casegauge').textContent=gc?`Check on MRMS: at ${gc.n} ${R.name} ASOS stations, its storm totals correlate ${gc.r.toFixed(2)} with the airport rain gauges (station average ${us?inch(gc.mean_gauge).toFixed(2)+' in':gc.mean_gauge.toFixed(2)+' mm'} gauged vs ${us?inch(gc.mean_mrms).toFixed(2)+' in':gc.mean_mrms.toFixed(2)+' mm'} MRMS).`:''}
 function renderFocus(){const f=$('#focus');if(S.station){const st=STI[S.station];f.innerHTML=`<b>${esc(stName(S.station))}</b><div class="note">${esc(st?st.county+' County · '+st.lat.toFixed(2)+'°, '+st.lon.toFixed(2)+'°':'')}</div><div class="note">The scorecard and charts below show this station only.</div><button id="unfocus">Back to the ${esc(REG[S.region].name)} average</button>`;$('#unfocus').onclick=()=>{S.station=null;renderAll()}}
- else f.innerHTML=`<div class="note">${R&&R.conus?'Scores are averages over every scored ASOS station in each state.':hasSt()?`The scorecard shows the average over all ${esc(REG[S.region].name)} stations. Click a station to see it alone.`:'Scores are averages over this state\'s scored ASOS stations.'}</div>`}
+ else f.innerHTML=`<div class="note">${R&&R.conus?'Each state uses its own station set. The national comparison uses the geographic coverage shown in the header.':hasSt()?`Click a station to inspect its scores. The regional ranking and each reference comparison can use different station sets.`:'Scores are averages over this state\'s scored ASOS stations.'}</div>`}
 function renderStrip(){const host=$('#stripfig');let units=[],label;
  if(R&&R.conus){units=Object.keys(STATES).filter(a=>a!=='US').map(a=>({id:a,name:a,obj:STATES[a],kind:'state',abbr:a}));label='state'}
  else if(hasSt()){const g=curGroup();units=Object.keys(NC).filter(id=>!g||g.ids.includes(id)).map(id=>({id,name:stName(id),obj:NC[id],kind:'station'}));label='station'}
  $('#striptitle').textContent=label==='state'?'State by state':'Station by station';
- if(!units.length){host.style.display='none';$('#stripnote').textContent=hasSt()?'Station scores outside North Carolina cover the last 30, 90 and 180 days. Pick one of those windows to see every station.':'Station scores for this state did not load.';$('#tbl').innerHTML='';$('#tblsum').style.display='none';return}
+ if(!units.length){host.style.display='none';$('#stripnote').textContent=hasSt()?'No station scores for this selection.':'Station scores for this state did not load.';$('#tbl').innerHTML='';$('#tblsum').style.display='none';return}
  host.style.display='';$('#tblsum').style.display='';
  const ms=MS.filter(m=>S.shown.has(m.id));const rows=ms.map(m=>({m,pts:units.map(u=>({u,v:covers(m.id,u)&&series(u.obj,m.id)?series(u.obj,m.id)[S.lead]:NaN})).filter(p=>Number.isFinite(p.v))})).filter(r=>r.pts.length);
- $('#stripnote').textContent=`Each dot is one ${label}'s ${MET[S.m].l}${unit()} at day ${S.lead}. A tight row means the model is consistent across the ${label==='state'?'country':'state'}. Hover a dot to find that ${label} in every row.`;
- if(!rows.length){host.style.display='none';$('#tblsum').style.display='none';$('#stripnote').textContent=label==='station'&&!S.station?'Station scores outside North Carolina cover the last 30, 90 and 180 days. Pick one of those windows to see every station.':'No scores for the models shown at this lead day.';return}
+ $('#stripnote').textContent=`Each dot is one ${label}'s ${MET[S.m].l}${unit()} at day ${S.lead}. A tight row means scores vary little across these locations. Hover a dot to find that ${label} in every row.`;
+ if(!rows.length){host.style.display='none';$('#tblsum').style.display='none';$('#stripnote').textContent=label==='station'&&!S.station?'No station scores for this selection.':'No scores for the models shown at this lead day.';return}
  host._rows=rows;host._label=label;drawStrip(host);
  $('#tblsum').textContent=`Table view: every ${label} at day ${S.lead}`;
- $('#tbl').innerHTML=`<thead><tr><th>${label==='state'?'State':'Station'}</th>${rows.map(r=>`<th>${esc(r.m.s)}</th>`).join('')}</tr></thead><tbody>${units.map(u=>`<tr><td>${esc(u.name)}</td>${rows.map(r=>{const p=r.pts.find(q=>q.u===u);return`<td>${p?fmt(p.v):'—'}</td>`}).join('')}</tr>`).join('')}</tbody>`}
-function drawStrip(host){const rows=host._rows||[],svg=host.querySelector('svg'),W0=host.clientWidth;if(!W0)return;const sm=W0<560,lw=sm?92:150,m={l:lw,r:16,t:8,b:30},rh=Math.max(26,Math.min(34,(Math.max(300,rows.length*30))/Math.max(1,rows.length)));
+ $('#tbl').innerHTML=`<thead><tr><th>${label==='state'?'State':'Station'}</th>${rows.map(r=>`<th>${esc(modelLabel(r.m))}</th>`).join('')}</tr></thead><tbody>${units.map(u=>`<tr><td>${esc(u.name)}</td>${rows.map(r=>{const p=r.pts.find(q=>q.u===u);return`<td>${p?scoreWithN(p.v,coverage(u,r.m.id)):'—'}</td>`}).join('')}</tr>`).join('')}</tbody>`}
+function drawStrip(host){const rows=host._rows||[],svg=host.querySelector('svg'),W0=host.clientWidth;if(!W0)return;const sm=W0<560,lw=sm?124:150,m={l:lw,r:16,t:8,b:30},rh=Math.max(26,Math.min(34,(Math.max(300,rows.length*30))/Math.max(1,rows.length)));
  const H0=m.t+m.b+rows.length*rh;host.style.minHeight=H0+'px';const all=rows.flatMap(r=>r.pts.map(p=>p.v));if(!all.length){svg.innerHTML='';return}
  let lo=Math.min(...all),hi=Math.max(...all);const c=MET[S.m];if(c.b!=='target'&&lo>0)lo=0;const tk=nice(lo,hi,sm?3:6);lo=tk[0];hi=tk[tk.length-1];
  const X=v=>m.l+(v-lo)/(hi-lo)*(W0-m.l-m.r);let h=tk.map(t=>`<line x1="${X(t)}" x2="${X(t)}" y1="${m.t}" y2="${H0-m.b}" stroke="var(--line)"/><text x="${X(t)}" y="${H0-10}" text-anchor="middle" font-size="12" fill="var(--mute)">${+t.toFixed(3)}</text>`).join('');
  if(c.b==='target')h+=`<line x1="${X(c.r)}" x2="${X(c.r)}" y1="${m.t}" y2="${H0-m.b}" stroke="var(--mute)" stroke-width="1.5"/>`;
- rows.forEach((r,i)=>{const y=m.t+i*rh+rh/2;h+=`<text x="${m.l-10}" y="${y+4}" text-anchor="end" font-size="13" fill="var(--ink)">${esc(sm?r.m.s.replace(' (mean)',''):r.m.s)}</text>`;
+ rows.forEach((r,i)=>{const y=m.t+i*rh+rh/2;h+=`<text x="${m.l-10}" y="${y+4}" text-anchor="end" font-size="13" fill="var(--ink)">${esc(modelLabel(r.m))}</text>`;
   const sorted=[...r.pts].sort((a,b)=>a.v-b.v);const med=sorted[Math.floor(sorted.length/2)].v;
   h+=`<line x1="${X(sorted[0].v)}" x2="${X(sorted[sorted.length-1].v)}" y1="${y}" y2="${y}" stroke="var(--line)" stroke-width="2"/>`;
   h+=r.pts.map(p=>`<circle data-u="${esc(p.u.id)}" cx="${X(p.v).toFixed(1)}" cy="${y}" r="${S.hover===p.u.id||S.station===p.u.id?6:4}" fill="var(${r.m.c})" stroke="${S.hover===p.u.id||S.station===p.u.id?'var(--ink)':'var(--bg)'}" stroke-width="${S.hover===p.u.id||S.station===p.u.id?2.5:1.5}" opacity="${S.hover&&S.hover!==p.u.id?.35:.9}"/>`).join('');
@@ -359,11 +449,16 @@ function drawStrip(host){const rows=host._rows||[],svg=host.querySelector('svg')
  svg.setAttribute('viewBox',`0 0 ${W0} ${H0}`);svg.innerHTML=h;
  svg.querySelectorAll('circle').forEach(el=>{el.onpointermove=e=>{const id=el.dataset.u;if(S.hover!==id){S.hover=id;drawStrip(host);markMap()}
    const rowsAt=rows.map(r=>[r.m,(r.pts.find(p=>p.u.id===id)||{}).v]).filter(q=>Number.isFinite(q[1])).sort((a,b)=>dist(a[1])-dist(b[1]));
-   showTip(`<b>${esc(host._label==='state'?id:stName(id))}</b>`+rowsAt.map(([mm,v])=>`<div class="k"><span>${esc(mm.s)}</span><span>${fmt(v)}</span></div>`).join(''),e.clientX,e.clientY)};
+   showTip(`<b>${esc(host._label==='state'?id:stName(id))}</b>`+rowsAt.map(([mm,v])=>`<div class="k"><span>${esc(modelLabel(mm))}</span><span>${fmt(v)} · ${sampleText(coverage(host._label==="state"?{kind:"state",abbr:id}:{kind:"station",obj:NC[id]},mm.id))}</span></div>`).join(''),e.clientX,e.clientY)};
   el.onpointerleave=()=>{S.hover=null;hideTip();drawStrip(host);markMap()};
   el.onclick=()=>{const id=el.dataset.u;if(host._label==='state'){if(REG[id.toLowerCase()])setRegion(id.toLowerCase())}else{S.station=S.station===id?null:id;renderAll()}}})}
 function markMap(){$$('#map circle').forEach(c=>{const on=c.dataset.id===S.hover||c.dataset.id===S.station;c.classList.toggle('on',on);c.setAttribute('r',on?8:6)})}
-function nice(lo,hi,n){const span=hi-lo||1,raw=span/n,p=10**Math.floor(Math.log10(raw)),st=[1,2,2.5,5,10].map(x=>x*p).find(x=>x>=raw);const t=[];for(let v=Math.floor(lo/st)*st;v<=hi+st*1e-6;v+=st)t.push(+v.toFixed(6));if(t[t.length-1]<hi)t.push(t[t.length-1]+st);return t}
+function nice(lo,hi,n){if(!(hi>lo)){lo-=.5;hi+=.5}const span=hi-lo||1,raw=span/n,p=10**Math.floor(Math.log10(raw)),st=[1,2,2.5,5,10].map(x=>x*p).find(x=>x>=raw);const t=[];for(let v=Math.floor(lo/st)*st;v<=hi+st*1e-6;v+=st)t.push(+v.toFixed(6));if(t[t.length-1]<hi)t.push(t[t.length-1]+st);return t}
+function chartSupport(model,i){
+ const sc=scope(),ref=S.lmode==='skill'?'Climatology':S.ref;
+ const pair=S.lmode!=='abs'&&sc.kind!=='station'&&model!==ref?paired(sc,model,ref,i):null;
+ return sampleText(pair||coverage(sc,model,i))+(pair?' · reference '+num(pair.referenceSamples)+' samples':'');
+}
 function lineChart(host,cfg){host._c=cfg;if(!host._ro){host._ro=new ResizeObserver(()=>drawLine(host));host._ro.observe(host)}drawLine(host)}
 function drawLine(host){const c=host._c,svg=host.querySelector('svg');if(!c)return;const W0=host.clientWidth,H0=host.clientHeight;if(!W0)return;
  const sm=W0<520,m={l:sm?40:52,r:14,t:12,b:30},pw=W0-m.l-m.r,ph=H0-m.t-m.b,all=c.series.flatMap(s=>s.vals).filter(Number.isFinite);if(c.ref!=null)all.push(c.ref);
@@ -383,7 +478,7 @@ function drawLine(host){const c=host._c,svg=host.querySelector('svg');if(!c)retu
  hit.onpointermove=e=>{const i=idx(e);xh.setAttribute('x1',X(i));xh.setAttribute('x2',X(i));xh.setAttribute('opacity',.4);
   dots.innerHTML=c.series.map(s=>Number.isFinite(s.vals[i])?`<circle cx="${X(i)}" cy="${Y(s.vals[i])}" r="4.5" fill="var(${s.c})" stroke="var(--bg)" stroke-width="2"/>`:'').join('');
   const F=c.fmt||fmt,Dd=c.asc?(v=>v):c.desc?(v=>-v):dist,rows=c.series.map(s=>[s.name,s.vals[i]]).filter(r=>Number.isFinite(r[1])).sort((a,b)=>Dd(a[1])-Dd(b[1]));
-  showTip(`<b>${esc(c.x[i])}, best first</b>`+(rows.length?rows.map(([a,v])=>`<div class="k"><span>${esc(a)}</span><span>${esc(F(v))}</span></div>`).join(''):'<div>No scores</div>'),e.clientX,e.clientY)};
+  showTip(`<b>${esc(c.x[i])}</b>`+(rows.length?rows.map(([a,v])=>`<div class="k"><span>${esc(a)}</span><span>${esc(F(v))} · ${chartSupport(c.series.find(z=>z.name===a).id,i)}</span></div>`).join(''):'<div>No scores</div>'),e.clientX,e.clientY)};
  hit.onpointerleave=()=>{xh.setAttribute('opacity',0);dots.innerHTML='';hideTip()};hit.onclick=e=>c.pick&&c.pick(idx(e))}
 
 /* ---------- share links and downloads ---------- */
@@ -391,8 +486,12 @@ function readURL(){const q=new URLSearchParams(location.search),h=location.hash.
  if(REG[d])S.region=d;const v=q.get('v');if(v)S.v=v==='p'?'precipitation_surface':'temperature_2m';
  const m=q.get('m');if(m&&VM.some(([x,y])=>x===S.v&&y===m))S.m=m;else if(!VM.some(([x,y])=>x===S.v&&y===S.m))S.m=S.v==='temperature_2m'?'RMSE':'ETS';
  const w=+q.get('w');if(W.includes(w))S.w=w;const l=q.get('l');if(l!==null&&L.includes(+l))S.lead=+l;if(q.get('u')==='us')S.units='us';
- const mm=q.get('mm');if(mm&&(mm==='__best'||MSI[mm]))S.mapModel=mm;const ref=q.get('ref');if(ref&&MSI[ref])S.ref=ref;if(q.get('g'))S.group=q.get('g');S._st=q.get('st')}
-function writeURL(){try{const q=new URLSearchParams();q.set('d',S.region);q.set('v',S.v==='precipitation_surface'?'p':'t');q.set('m',S.m);q.set('w',S.w);q.set('l',S.lead);
+ S.tier=Object.hasOwn(TIERS,q.get('tier'))?q.get('tier'):'raw';
+ if(S.m.startsWith('CRPS'))S.tier='ensemble';
+ if(S.tier==='station'&&S.v!=='temperature_2m')S.tier='raw';
+ configureModels(META);
+ const mm=q.get('mm');if(mm&&MSI[mm])S.mapModel=mm;const ref=q.get('ref');if(ref&&MSI[ref])S.ref=ref;if(q.get('g'))S.group=q.get('g');S._st=q.get('st')}
+function writeURL(){try{const q=new URLSearchParams();q.set('d',S.region);q.set('tier',S.tier);q.set('v',S.v==='precipitation_surface'?'p':'t');q.set('m',S.m);q.set('w',S.w);q.set('l',S.lead);
  if(S.units!=='si')q.set('u',S.units);if(S.mapModel!=='NOAA GFS')q.set('mm',S.mapModel);if(S.ref!=='NOAA GFS')q.set('ref',S.ref);if(S.group!=='all')q.set('g',S.group);if(S.station)q.set('st',S.station);
  const u='?'+q.toString();if(location.search!==u)history.replaceState(null,'',u)}catch(e){}}
 function scorecardCSV(){
@@ -402,10 +501,9 @@ function scorecardCSV(){
    const values=series(sc.obj,m.id), compare=sc.kind!=='station'&&m!==ref;
    const pairs=L.map((_,i)=>compare?paired(sc,m.id,ref.id,i):null);
    const format=v=>Number.isFinite(v)?+v.toFixed(4):'';
-   rows.push([m.s,...values.map((v,i)=>format(compare?pairs[i]?.value:v))]);
-   if(compare)rows.push([ref.s+' paired with '+m.s,...pairs.map(p=>format(p?.reference))]);
-   const stats=support(sc);
-   if(stats)rows.push([m.s+' stations',...L.map((_,i)=>compare?(pairs[i]?.n??0):stats.n[META.order.indexOf(m.id)][cellIndex(i)])]);
+   rows.push([modelLabel(m),...values.map((v,i)=>format(compare?pairs[i]?.value:v))]);
+   if(compare)rows.push([modelLabel(ref)+' paired with '+modelLabel(m),...pairs.map(p=>format(p?.reference))]);
+   rows.push([modelLabel(m)+' stations',...L.map((_,i)=>compare?(pairs[i]?.n??0):coverage(sc,m.id,i).n)]);
  }
  const head=`# ${MET[S.m].l}${unit()} · ${VARL[S.v]} · ${sc.name} · last ${S.w} days through ${META.period_end} · source: dynamical.org scorecard (CC BY-NC-SA 4.0) and bench.wall.cloud baselines\n`;
  return head+rows.map(r=>r.map(x=>/[",\n]/.test(String(x))?`"${String(x).replace(/"/g,'""')}"`:x).join(',')).join('\n')}
@@ -413,19 +511,31 @@ function download(name,text){const a=document.createElement('a');a.href=URL.crea
 
 function viewSummary(){const r=REG[S.region];$('#viewsum').textContent=[r?(r.conus?'United States':r.name):'',S.v==='temperature_2m'?'temperature':'precipitation',MET[S.m].l,`last ${S.w} days`,`day ${S.lead}`].join(', ')}
 /* ---------- controls ---------- */
-function renderAll(){if(!META)return;fillGroups();renderGuide();renderHead();drawMap();renderFocus();renderScores();renderStrip();renderDeep();renderCase();writeURL();viewSummary()}
+function renderAll(){if(!META||!R)return;fillGroups();renderGuide();renderHead();drawMap();renderFocus();renderScores();renderStrip();renderDeep();renderCase();writeURL();viewSummary()}
 function setLead(i){S.lead=i;$$('#lead button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.i===i));renderAll()}
 function fillMetric(){const have=new Set(VM.filter(([v])=>v===S.v).map(([,m])=>m)),g=GUIDE[S.v].filter(x=>have.has(x[0]));if(!have.has(S.m))S.m=g[0][0];
- const opt=x=>`<option value="${x[0]}"${x[0]===S.m?' selected':''}>${esc(MET[x[0]].l)} · ${esc(x[2])}</option>`;
+ const opt=x=>`<option value="${x[0]}"${x[0]===S.m?' selected':''}>${esc(MET[x[0]].l)}${x[0].endsWith('_bc')?'':' · '+esc(x[2])}</option>`;
  $('#metric').innerHTML=`<optgroup label="Recommended">${g.filter(x=>x[1]===1).map(opt).join('')}</optgroup><optgroup label="For specific questions">${g.filter(x=>x[1]===2).map(opt).join('')}</optgroup>`}
 function renderGuide(){const g=gfor(S.v,S.m);$('#mhelp').innerHTML=g?`<b>${esc(MET[S.m].l)}:</b> ${esc(g[3])} ${esc(g[4])} <button class="lnk" id="tog">How to choose a score</button>`:'';
  const t=$('#tog');if(t)t.onclick=()=>$('#scores').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
  $('#guidetitle').textContent=`Choosing a ${VARL[S.v]} score`;
  const card=x=>`<button class="gc${x[0]===S.m?' on':''}" data-m="${x[0]}" aria-pressed="${x[0]===S.m}"><b>${esc(MET[x[0]].l)}</b><span class="tag">${x[1]===1?'Recommended':'Situational'}</span><span class="q">${esc(x[2])}</span><span>${esc(x[3])}</span><span class="r">${esc(x[4])}</span><span class="u">${esc(x[5])}</span></button>`;
  $('#guide').innerHTML=GUIDE[S.v].map(card).join('');
- $('#guide').onclick=e=>{const b=e.target.closest('button.gc');if(!b)return;S.m=b.dataset.m;fillMetric();renderAll()}}
-function fillMapModel(){$('#mapmodel').innerHTML=`<option value="__best"${S.mapModel==='__best'?' selected':''}>Best model at each ${'location'}</option><optgroup label="One model">`+MS.map(m=>`<option value="${esc(m.id)}"${m.id===S.mapModel?' selected':''}>${esc(m.s)}</option>`).join('')+'</optgroup>'}
-function bestAt(obj,scp){let b=null,bv=Infinity;for(const m of MS){if(!rankable(scp,m.id,S.lead)||m.base||!S.shown.has(m.id)||!covers(m.id,scp))continue;const se=series(obj,m.id);const v=se?dist(se[S.lead]):Infinity;if(v<bv){bv=v;b=m}}return b}
+ $('#guide').onclick=e=>{const b=e.target.closest('button.gc');if(!b)return;S.m=b.dataset.m;refreshCatalogue();renderAll()}}
+function refreshCatalogue(){
+ if(S.m.startsWith('CRPS'))S.tier='ensemble';
+ if(S.v==='precipitation_surface'&&S.tier==='station')S.tier='raw';
+ if(!VM.some(([v,m])=>v===S.v&&m===S.m))S.m=S.v==='temperature_2m'?'RMSE':'ETS';
+ configureModels(META);
+ fillMetric();
+ $('#tier').value=S.tier;
+ $('#tier option[value=station]').disabled=S.v!=='temperature_2m';
+ $('#chips').innerHTML=MS.map(m=>`<button class="chip" data-id="${esc(m.id)}" aria-pressed="true" title="${esc(m.kind)}">${swatch(m)}${esc(modelLabel(m))}</button>`).join('');
+ $('#mapmodel').innerHTML=MS.map(m=>`<option value="${esc(m.id)}"${m.id===S.mapModel?' selected':''}>${esc(modelLabel(m))}</option>`).join('');
+ if(!skillable()&&S.lmode==='skill')S.lmode='abs';
+ $('#lmode [data-l=skill]').disabled=!skillable();
+ $$('#lmode button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.l===S.lmode));
+}
 async function setRegion(id,keepStation){const reg=REG[id]||REG.us;S.region=reg.id;if(!keepStation)S.station=null;$('#region').value=reg.id;
  $('#map').innerHTML='<p class="msg">Loading the map…</p>';
  NC={};
@@ -441,14 +551,18 @@ async function setRegion(id,keepStation){const reg=REG[id]||REG.us;S.region=reg.
  renderAll()}
 function wire(){
  for(const k of Object.keys(REG))if(!REG[k].conus&&!STATES[REG[k].abbr])delete REG[k];
- $('#region').innerHTML=`<option value="us">United States (state averages)</option><optgroup label="States (station detail)">${Object.values(REG).filter(r=>!r.conus).sort((a,b)=>a.name.localeCompare(b.name)).map(r=>`<option value="${r.id}">${esc(r.name)}</option>`).join('')}</optgroup>`;
+ $('#region').innerHTML=`<option value="us">United States</option><optgroup label="States (station detail)">${Object.values(REG).filter(r=>!r.conus).sort((a,b)=>a.name.localeCompare(b.name)).map(r=>`<option value="${r.id}">${esc(r.name)}</option>`).join('')}</optgroup>`;
  $$('#var button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.v===S.v));$$('#units button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.u===S.units));
  $('#win').innerHTML=W.map(w=>`<button data-w="${w}" aria-pressed="${w===S.w}">${w}d</button>`).join('');
  $('#lead').innerHTML=L.map(d=>`<button data-i="${d}" aria-pressed="${d===S.lead}">${d}</button>`).join('');
- $('#chips').innerHTML=MS.map(m=>`<button class="chip" data-id="${esc(m.id)}" aria-pressed="${S.shown.has(m.id)}">${swatch(m)}${esc(m.s)}</button>`).join('');
- fillMetric();fillMapModel();
- $('#var').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.v=b.dataset.v;$$('#var button').forEach(x=>x.setAttribute('aria-pressed',x===b));if(S.v==='precipitation_surface'&&S.m==='RMSE')S.m='ETS';fillMetric();renderAll()};
- $('#metric').onchange=e=>{S.m=e.target.value;renderAll()};
+ refreshCatalogue();
+ $('#tier').onchange=e=>{
+   S.tier=e.target.value;
+   if(S.tier!=='ensemble'&&S.m.startsWith('CRPS'))S.m=S.v==='temperature_2m'?'RMSE':'MAE';
+   refreshCatalogue();renderAll();
+ };
+ $('#var').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.v=b.dataset.v;$$('#var button').forEach(x=>x.setAttribute('aria-pressed',x===b));if(S.v==='precipitation_surface'&&S.m==='RMSE')S.m='ETS';refreshCatalogue();renderAll()};
+ $('#metric').onchange=e=>{S.m=e.target.value;refreshCatalogue();renderAll()};
  $('#win').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.w=+b.dataset.w;$$('#win button').forEach(x=>x.setAttribute('aria-pressed',x===b));renderAll()};
  $('#lead').onclick=e=>{const b=e.target.closest('button');if(b)setLead(+b.dataset.i)};
  $('#units').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.units=b.dataset.u;$$('#units button').forEach(x=>x.setAttribute('aria-pressed',x===b));renderAll()};
@@ -471,9 +585,9 @@ function wire(){
   `Model scores come from the <a href="https://dynamical.org/scorecard/">dynamical.org forecast scorecard</a>, rebuilt ${esc(fmtD(META.period_end))}. They cover forecasts verified through that date; the longest window starts ${esc(fmtD(META.period_start_max||META.period_start_180||META.period_end))}. dynamical.org publishes them under CC BY-NC-SA 4.0, and the derived scores on this site carry the same license.`,
   'Truth is hourly ASOS airport observations from the Iowa Environmental Mesonet. Each station is matched to the nearest forecast grid point. Lead day 0 covers hours 0–23 after the forecast run, day 1 hours 24–47, and so on.',
   'For precipitation, forecasts and observations are first averaged to 6-hour rates, shown here per day. A "wet" period is a 6-hour mean rate of 0.1 mm/h or more; ETS, HSS, frequency bias and FSS count wet and dry periods.',
-  'Ensembles (GEFS, IFS ENS, AIFS ENS, RRFS ENS, REFS) are scored on their ensemble mean, except CRPS, which uses every member. Bias-corrected variants remove each station\'s 180-day mean error for that model.',
+  'Ensemble means describe the average prediction. CRPS uses individual members. Model offsets are retrospective 180-day means pooled across leads. They can include scored observations. Bench fits reference offsets before each window and omits references from corrected views.',
   'Short-range models stop early because dynamical.org only scores lead days a model covers completely: HRRR and HRDPS (48 h) through day 1, RRFS ENS and REFS (60 h) through day 1, RRFS (84 h) through day 2.',
-  'Regional scores give equal weight to stations. Models with at least 90% coverage share a station set. Partial scores use their available stations. Each comparison uses only stations shared by the two forecasts.',
+  'Regional scores give equal weight to stations. Models with at least 90% coverage in the same class share a station set. Partial scores use their available stations. Each comparison uses only stations shared by the two forecasts.',
   'Scorecard shading checks the average paired difference against twice its standard error across stations. Nearby stations share weather, so this indicates geographic consistency only.',
   'Climatology and persistence are reference forecasts this site scores itself from the same ASOS observations (dynamical.org\'s archive on Source Cooperative), with the same hourly binning, 6-hour precipitation averages and windows. Climatology is the average of the last 10 complete years at that hour within 15 days of the date, given only where at least 10 such observations exist (CRPS uses them all as an ensemble). Persistence repeats the observation from the same hour on the last full day before the forecast was issued.',
   'Skill vs climatology is 1 − MSE ÷ climatology MSE for RMSE, and 1 − score ÷ climatology score for MAE and CRPS. ETS and HSS are already skill scores against chance.',
@@ -484,7 +598,7 @@ let raf=0;const ro=new ResizeObserver(()=>{cancelAnimationFrame(raf);raf=request
 const redraw=()=>renderAll();new MutationObserver(redraw).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});matchMedia('(prefers-color-scheme: dark)').addEventListener('change',redraw);
 addEventListener('hashchange',()=>{const h=location.hash.slice(1).toLowerCase();if(REG[h]&&h!==S.region)setRegion(h)});
 Promise.all(['meta','states'].map(n=>fetch(`data/${n}.json`).then(r=>{if(!r.ok)throw new Error(n);return r.json()}))).then(([m,s])=>{META=m;STATES=s;VM=m.vm;W=m.windows;L=m.leads;for(const st of m.stations)STI[st.id]=st;
- configureModels(m);readURL();wire();const fd=new Date(m.period_end+'T12:00:00Z').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
+ readURL();wire();const fd=new Date(m.period_end+'T12:00:00Z').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
  $('#fresh').textContent=`Verified through ${fd}`;
  if(S._st)S.station=S._st;setRegion(S.region,!!S._st)}).catch(()=>{$('#title').textContent='The score files did not load';$('#subtitle').textContent='Reload the page to try again.'});
 }

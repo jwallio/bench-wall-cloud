@@ -15,10 +15,33 @@ SCALE = {'temperature_2m': 100, 'precipitation_surface': 1000}
 
 
 def registry(models):
-    """Keep source IDs intact. Unlaunched products cannot change default cohorts."""
-    return {name: {'source': name, 'enabled': not name.startswith('Google WeatherNext 3'),
-                   'reference': name in REFS}
-            for name in [*models, *REFS]}
+    """Fail closed on new upstream IDs until their scientific class is known."""
+    classes = {
+        'NOAA GFS': ('raw', 'Global NWP', 'GFS'),
+        'NOAA HRRR': ('raw', 'Regional NWP', 'HRRR'),
+        'NOAA RRFS, virtual': ('raw', 'Regional NWP', 'RRFS'),
+        'ECCC HRDPS': ('raw', 'Regional NWP', 'HRDPS'),
+        'ECMWF AIFS Single': ('raw', 'AI/ML', 'AIFS Single'),
+        'NOAA GEFS': ('ensemble', 'Ensemble', 'GEFS'),
+        'ECMWF IFS ENS': ('ensemble', 'Ensemble', 'IFS ENS'),
+        'ECMWF AIFS ENS': ('ensemble', 'Ensemble', 'AIFS ENS'),
+        'NOAA RRFS ENS, virtual': ('ensemble', 'Ensemble', 'RRFS ENS'),
+        'NOAA REFS, virtual': ('ensemble', 'Ensemble mean', 'REFS'),
+        'Google WeatherNext 2, virtual': ('ensemble', 'Ensemble', 'WeatherNext 2'),
+    }
+    for duration, label in [('48 hour', '48h'), ('15 day', '15d')]:
+        stem = f'Google WeatherNext 3, {duration}, '
+        classes[stem+'0.1 degree, virtual'] = ('ensemble', 'Ensemble mean', f'WN3 {label} 0.1°')
+        classes[stem+'0.05 degree, station-trained, virtual'] = (
+            'station', 'Station-trained mean', f'WN3 {label} 0.05°')
+    for name in REFS:
+        classes[name] = ('reference', 'Reference', name)
+    result = {}
+    for name in [*models, *REFS]:
+        tier, kind, label = classes.get(name, ('unknown', 'Unclassified', name))
+        result[name] = dict(source=name, enabled=tier != 'unknown', tier=tier,
+                            label=label, category=kind, reference=name in REFS)
+    return result
 
 
 def minimum_counts(counts):
@@ -29,13 +52,21 @@ def minimum_counts(counts):
     return np.maximum(1, (np.nan_to_num(twice).astype(np.int64)*MEDIAN_PERCENT + 199)//200)
 
 
-def matched_sets(finite, counts, enabled):
+def matched_sets(finite, counts, enabled, tiers=None):
     """Return independent pair eligibility and common leaderboard membership."""
     floor = minimum_counts(counts)
     valid = finite & (counts >= floor)
     eligible = (valid.sum(0)*100 >= ELIGIBLE_PERCENT*len(valid)) & enabled[:, None]
-    common = np.all(valid | ~eligible, axis=1, keepdims=True)
-    ranked = valid & (~eligible | common)
+    ranked = valid.copy()
+    # Never let a reference or a different forecast class change a ranking.
+    groups = np.zeros(len(enabled), int) if tiers is None else np.asarray(tiers)
+    for tier in np.unique(groups):
+        group = groups == tier
+        if tier == 'reference':
+            eligible[group] = False
+            continue
+        common = np.all(valid[:, group] | ~eligible[group], axis=1, keepdims=True)
+        ranked[:, group] &= (~eligible[group] | common)
     return floor, valid, eligible, ranked
 
 
@@ -103,8 +134,8 @@ def terrain(stations):
             yield name, mask
 
 
-def summarize(q, counts, finite, names, enabled, powers, scale, national=False, vm=None, per=None):
-    floor, valid, eligible, chosen = matched_sets(finite, counts, enabled)
+def summarize(q, counts, finite, names, enabled, powers, scale, national=False, vm=None, per=None, tiers=None, geography=None):
+    floor, valid, eligible, chosen = matched_sets(finite, counts, enabled, tiers)
     n = chosen.sum(0)
     samples = np.sum(counts, where=chosen, axis=0, dtype=np.int64)
     totals = np.sum(q, where=chosen, axis=0, dtype=np.int64)
@@ -119,6 +150,7 @@ def summarize(q, counts, finite, names, enabled, powers, scale, national=False, 
         stats.update(skill=[encode(np.rint(row*SKILL_SCALE), np.isfinite(row)) for row in skill],
                      skill_n=sn.tolist())
     if national:
+        stats['outside'] = {code: chosen[mask].sum(0).tolist() for code, mask in geography.items()}
         targets = np.repeat([SCALE[v] if m == 'FrequencyBias' else 0 if m == 'Bias' else -1
                              for v, m in vm], per)
         higher = np.repeat([m in ('ETS', 'HSS', 'FSS') for v, m in vm], per)
@@ -137,25 +169,29 @@ def publish(out, meta, names, values, counts, flags):
     finite = np.isfinite(values)
     q = np.rint(np.where(finite, values, 0).astype(np.float64) * ticks).astype(np.int64)
     enabled = np.array([meta['registry'][m]['enabled'] for m in names])
-    meta.update(order=names, scale=scale, skill_scale=SKILL_SCALE, eligible_percent=ELIGIBLE_PERCENT,
+    tiers = [meta['registry'][name]['tier'] for name in names]
+    meta.update(schema=3, order=names, scale=scale, skill_scale=SKILL_SCALE, eligible_percent=ELIGIBLE_PERCENT,
                 median_percent=MEDIAN_PERCENT, status_codes={NO_EVENTS: 'undefined (no events)',
                 UNDEFINED: 'undefined', LOW_COVERAGE: 'insufficient coverage'})
     by_state = {}
     for i, st in enumerate(stations):
         by_state.setdefault(st['state'], []).append(i)
     states = {}
+    geography = {code: np.array([s['state'] == code for s in stations]) for code in ('AK','HI','PR')}
+    map_stats = {}
     meta['ranked'] = {}
     for region, idx in [('US', slice(None)), *sorted(by_state.items())]:
         a, c, f = q[idx], counts[idx], finite[idx]
         states[region], stats = summarize(a, c, f, names, enabled, powers, ticks,
-                                          region == 'US', vm, per)
+                                          region == 'US', vm, per, tiers, geography)
         # The nationwide map also needs the eligibility bits for every state.
         meta['ranked'][region] = [''.join(map(str, row)) for row in stats['eligible']]
         if region != 'US':
+            map_stats[region] = {k: stats[k] for k in ('n', 'samples')}
             local = [stations[i] for i in idx]
             groups = {}
             for g, mask in terrain(local):
-                gs, support = summarize(a[mask], c[mask], f[mask], names, enabled, powers, ticks)
+                gs, support = summarize(a[mask], c[mask], f[mask], names, enabled, powers, ticks, tiers=tiers)
                 groups[g] = dict(scores=gs, **support)
             stats['groups'] = groups
             station_file = {k: meta[k] for k in ('vm', 'windows', 'leads', 'scale')}
@@ -181,8 +217,12 @@ def publish(out, meta, names, values, counts, flags):
             write(out / 'st' / f'{region}.json', station_file)
             stats['stations'] = detail
         stats.update(schema=meta['schema'], digest=meta['statistics_sha256'], order=names)
-        write(out / 'support' / f'{region}.bin', stats, compressed=True)
         if region == 'US':
+            national = stats
             print('National low-count exclusions (station/model/cells):', sum(map(sum, stats['excluded'])))
+        else:
+            write(out / 'support' / f'{region}.bin', stats, compressed=True)
+    national['states'] = map_stats
+    write(out / 'support/US.bin', national, compressed=True)
     write(out / 'states.json', states)
     write(out / 'meta.json', meta)

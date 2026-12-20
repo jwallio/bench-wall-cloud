@@ -4,7 +4,7 @@ A daily scorecard of weather models against U.S. airport (ASOS) observations, wi
 persistence baselines, station maps for every state, and gridded storm case studies.
 
 - **Model scores**: the [dynamical.org forecast scorecard](https://dynamical.org/scorecard/) (GFS, GEFS, HRRR,
-  RRFS, RRFS ENS, REFS, ECMWF IFS ENS, AIFS Single, AIFS ENS, WeatherNext 2, HRDPS) at about 2,650 stations.
+  RRFS, RRFS ENS, REFS, ECMWF IFS ENS, AIFS Single, AIFS ENS, WeatherNext 2 and 3, HRDPS) at about 2,650 stations.
 - **Baselines** this project scores itself from dynamical.org's ASOS archive: climatology (last 10 complete
   years) and persistence, processed the same way as the scorecard.
 - **Case studies**: MRMS vs model precipitation read from dynamical.org's Zarr stores.
@@ -30,7 +30,20 @@ GitHub Actions (daily, ~3 min)                       Cloudflare
   kernel is compiled with Numba. Peak memory is about 2 GB.
 - `.cache/` (kept by GitHub Actions): the last 11 years of hourly observations as compact 16-bit arrays
   (~200 MB) and the compiled kernel. Daily runs re-read only the current year.
-- `dist/`: build output, deployed as-is. About 66 MB in 60 files; Cloudflare compresses JSON on the way out.
+- `pipeline/matching.py` builds the schema 3 registry and station sets. Raw single runs, ensembles and
+  station-trained products rank separately. See the [methodology](site/methodology/index.html).
+- `dist/` contains the site and generated files. The December 20 fixture uses 113.36 MB for generated data,
+  including gzip-compressed regional support files loaded on demand.
+
+## Local verification
+
+Run `python -m unittest discover -s tests -v` and `node --check site/app.js`. Run
+`node tests/scorecard.cjs .cache/phase2` against the pinned schema 3 build. The snapshot checks need
+the untracked inputs and outputs described in [Phase 1 verification](docs/phase1-verification.md).
+Keep `.cache/verified` frozen at Phase 1. For the same inputs, set `BENCH_OFFLINE=1` and run
+`python pipeline/bench.py all --cache .cache/inputs --out .cache/phase2`. The [coverage and horizon audit](docs/phase1-audit.md)
+describes the earlier combined station set. The current rankings match stations within each forecast class.
+
 
 ## One-time setup
 

@@ -39,6 +39,24 @@ class VerificationTests(unittest.TestCase):
         self.assertEqual((valid[:, 0] & valid[:, 2]).sum(), 7)
         self.assertFalse(registry(['Google WeatherNext 3, 15 day'])['Google WeatherNext 3, 15 day']['enabled'])
 
+    def test_forecast_classes_have_independent_intersections(self):
+        names = ['NOAA GFS', 'ECMWF AIFS Single',
+                 'Google WeatherNext 3, 15 day, 0.1 degree, virtual',
+                 'Google WeatherNext 3, 48 hour, 0.05 degree, station-trained, virtual',
+                 'Climatology']
+        catalog = registry(names)
+        tiers = [catalog[m]['tier'] for m in names]
+        self.assertEqual(tiers, ['raw', 'raw', 'ensemble', 'station', 'reference'])
+        finite = np.ones((10, len(names), 1), bool)
+        for i in range(len(names)):
+            finite[i, i] = False
+        enabled = np.array([catalog[m]['enabled'] for m in names])
+        _, valid, eligible, chosen = matched_sets(finite, np.full(finite.shape, 15), enabled, tiers)
+        self.assertEqual(eligible.ravel().tolist(), [True, True, True, True, False])
+        self.assertEqual(chosen.sum(0).ravel().tolist(), [8, 8, 9, 9, 9])
+        np.testing.assert_array_equal(chosen[:, 0], chosen[:, 1])
+        np.testing.assert_array_equal(chosen[:, 2:], valid[:, 2:])
+
     def test_count_threshold_preserves_equality_and_odd_median(self):
         counts = np.array([4, 5, 10, 10, 11, 12, -1])[:, None, None]
         floor, valid, _, _ = matched_sets(counts >= 0, counts, np.array([True]))
