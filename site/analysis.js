@@ -62,7 +62,8 @@ const Analysis=(()=>{
      const points=ids.map(i=>({i,value:100*(y.tick(i,d)/x.tick(i,d))**2,
        left:x.tick(i,d)/raw.scale,right:z.tick(i,d)/raw.scale,
        bias:y.tick(i,d)/raw.scale,samples:x.count(i,d),other:z.count(i,d)}));
-     const left=mean(points.map(p=>p.left)),right=mean(points.map(p=>p.right));
+     const rms=key=>Math.sqrt(mean(points.map(p=>p[key]**2)));
+     const left=rms('left'),right=rms('right');
      byDay[d]={value:mean(points.map(p=>p.value)),left,right,improvement:100*(1-right/left),
         n:ids.length,nl:points.reduce((n,p)=>n+p.samples,0),nr:points.reduce((n,p)=>n+p.other,0),points};
    }
@@ -90,9 +91,9 @@ const Analysis=(()=>{
    const shared=indices.filter(i=>models.every(id=>rows[id].valid(i,day)));
    function ranks(ids){
      if(!ids.length)return [];
-     const sorted=models.map(id=>({id,n:ids.length,sum:ids.reduce((n,i)=>n+rows[id].tick(i,day),0),
+     const sorted=models.map(id=>({id,n:ids.length,sum:ids.reduce((n,i)=>n+(ds.rms?rows[id].tick(i,day)**2:rows[id].tick(i,day)),0),
        samples:ids.reduce((n,i)=>n+rows[id].count(i,day),0)})).sort((a,b)=>a.sum-b.sum);
-     return sorted.map(r=>({...r,value:r.sum/r.n/scale,rank:1+sorted.findIndex(x=>x.sum===r.sum)}));
+     return sorted.map(r=>({...r,value:(ds.rms?Math.sqrt(r.sum/r.n):r.sum/r.n)/scale,rank:1+sorted.findIndex(x=>x.sum===r.sum)}));
    }
    return {points,consensus,flags,before:ranks(shared),after:ranks(shared.filter(i=>!flags.has(i)))};
  }

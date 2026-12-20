@@ -1,6 +1,6 @@
 const fs=require('node:fs'),z=require('node:zlib'),assert=require('node:assert/strict');
 const V=require('../site/verification.js'),A=require('../site/analysis.js');
-const root=process.argv[2]||'.cache/phase3-revised';
+const root=process.argv[2]||'.cache/offset/data';
 function read(path){
  const buf=fs.readFileSync(root+'/'+path);
  return JSON.parse(path.endsWith('.bin')?z.gunzipSync(buf):buf);
@@ -15,8 +15,8 @@ for(const region of ['US','NC']){
    const start=m.vm.findIndex(([v,x])=>v==='temperature_2m'&&x===metric)*50+30;
    return V.data(V.check(read('lead/'+start+'.bin'),m,start),m,stats,idx,region==='US');
  }
- const [raw,bias,corrected,mae,crps]=['RMSE','Bias','RMSE_bc','MAE','CRPS'].map(series);
- console.log('## '+region+' · Day 1 offset analysis\n\n| Forecast | n | Systematic share | Raw | Retrospective | Reduction |\n|---|---:|---:|---:|---:|---:|');
+ const [raw,bias,corrected,mae,crps]=['RMSE','Bias','RMSE_prior','MAE','CRPS'].map(series);
+ console.log('## '+region+' · Day 1 offset analysis\n\n| Forecast | n | Systematic share | Raw | Earlier bias by lead | Reduction |\n|---|---:|---:|---:|---:|---:|');
  for(const id of m.order.filter(n=>m.registry[n].enabled&&!m.registry[n].reference)){
    const r=A.offsets(raw,bias,corrected,id),x=r.byDay[1];
    if(!x)continue;

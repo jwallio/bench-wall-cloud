@@ -24,6 +24,7 @@ function cached(path){
 function configure(choice){
  const hard=mode==='difficulty',offset=mode==='offset',ens=mode==='ensemble';
  document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===mode));
+ $('fitLabel').hidden=!offset;
  $('fieldLabel').hidden=offset;
  if(offset)$('field').value='temp';
  if(ens&&$('field').value==='temp')$('field').value='mae';
@@ -39,6 +40,10 @@ function configure(choice){
  $('search').value='';
 }
 async function update(){
+ const fit=$('fit').value;
+ const earlier=mode==='offset'&&fit!=='RMSE_bc';
+ for(const o of $('window').options)o.disabled=earlier&&o.value==='180';
+ if(earlier&&$('window').value==='180')$('window').value='90';
  const revision=++token,area=$('area').value,days=+$('window').value,field=$('field').value,choice=$('choice').value;
  const day=+$('day').value,variable=field==='rain'?'precipitation_surface':'temperature_2m';
  const metric=field==='temp'?'RMSE':'MAE',unit=field==='rain'?'mm/day':'°C';
@@ -54,7 +59,7 @@ async function update(){
  }
  $('status').hidden=false;$('status').textContent='Matching station records…';$('results').hidden=true;
  try{
-   const metrics=mode==='offset'?['RMSE','Bias','RMSE_bc']:mode==='ensemble'?['CRPS','MAE']:[metric];
+   const metrics=mode==='offset'?['RMSE','Bias',fit]:mode==='ensemble'?['CRPS','MAE']:[metric];
    const [a,b,c]=await Promise.all(metrics.map(read));
    if(revision!==token)return;
    const hard=mode==='difficulty',offset=mode==='offset',ens=mode==='ensemble';
@@ -65,7 +70,8 @@ async function update(){
      Analysis.comparison(a,b||a,lookup[pair[0]],lookup[pair[1]]);
    if(!hard&&!offset&&result.n){
      const left=lookup[pair[0]],right=lookup[pair[1]];
-     const matched=ens?{...a,rows:{[left]:(contrast==='point'?b:a).rows[left],[right]:b.rows[right]}}:a;
+     // Paired experiment gaps are the mean of station differences.
+     const matched=ens?{...a,rows:{[left]:(contrast==='point'?b:a).rows[left],[right]:b.rows[right]}}:{...a,rms:false};
      const fixedIds=result.byDay[result.days[0]].points.map(p=>p.i);
      for(const lead of result.days){
        result.byDay[lead].test=Verify.paired(matched,left,right,lead,fixedIds);
@@ -75,13 +81,13 @@ async function update(){
    const d=valid.includes(day)?day:valid[valid.length-1]??day;
    $('day').value=d;
    for(const o of $('day').options)o.disabled=valid.length>0&&!valid.includes(+o.value);
-   history.replaceState(null,'','?'+new URLSearchParams({mode,area,days,day:d,field,choice,contrast,omit:+$('omit').checked}));
+   history.replaceState(null,'','?'+new URLSearchParams({mode,area,days,day:d,field,choice,contrast,fit,omit:+$('omit').checked}));
    $('stamp').textContent=area+' · '+days+' days through '+meta.period_end+' · Day '+d+' · '+(hard?'Single lead':'Fixed stations across shared leads')+' · '+unit;
    if(!hard&&!result.n){
-     $('status').textContent='No shared station records for these products and scores. Try another comparison, field or region.';
+     $('status').textContent=earlier?'Insufficient earlier bias data or no matched stations. Try a shorter window or a different forecast.':'No shared station records for these products and scores. Try another comparison, field or region.';
      return;
    }
-   selection={area,result,d,unit,choice,metric,pair,offset,hard,ens,both,contrast};
+   selection={area,earlier,days,fit,result,d,unit,choice,metric,pair,offset,hard,ens,both,contrast};
    $('status').hidden=true;$('results').hidden=false;
    render();
  }catch(error){
@@ -106,9 +112,11 @@ function render(){
  const [left,right]=offset?['Raw RMSE','Corrected RMSE']:pair;
  const samples=num(row.nl)+' and '+num(row.nr)+' samples';
  const value=x=>offset?fmt(x.value)+'%':signed(x.value);
- $('question').textContent=offset?'How much of '+name+'’s error is a steady offset?':ens?left+' and '+right+' · point and probability scores':left+' vs '+right;
- $('explain').textContent=offset?'The systematic share measures historical bias² / RMSE² at each station. Future gains are unproven. The retrospective correction uses a 180-day offset pooled across leads.':
-   ens?'Compare both point forecasts by MAE. The value of probabilistic information compares ensemble CRPS with the single run’s MAE. This favors the ensemble by construction because only it can express uncertainty. A fair comparison with a probability distribution fitted to the single run is deferred to Phase 4.':
+ $('question').textContent=offset?'Does an offset improve '+name+'?':ens?left+' and '+right+' · point and probability scores':left+' vs '+right;
+ $('explain').textContent=offset?'Systematic share describes historical error. '+(selection.earlier?
+     'The correction uses the '+(180-selection.days)+' days before this window, '+(selection.fit==='RMSE_pool'?'pooling samples across supported leads.':'fitting each lead separately.'):
+     'Dynamical’s retrospective correction pools 180 days across leads and can include scored observations.'):
+   ens?'Compare both point forecasts by MAE. The value of probabilistic information compares ensemble CRPS with the single run’s MAE. This favors the ensemble by construction because only it can express uncertainty. A fairer comparison would also fit a probability distribution to the single run.':
    pair[2]+'. '+metric+' difference is the first forecast minus the second. Negative values favor '+left+'.';
  summary([[offset?'Systematic share':'Difference · '+unit,value(row),samples],
    [left+(ens?measure:''),fmt(row.left)+' '+unit,num(row.nl)+' samples'],
@@ -138,7 +146,7 @@ function render(){
      (row.lost?' by '+fmt(row.avgLoss)+' '+unit+' on average':'')+'. '+num(row.ties)+(row.ties===1?' tie.':' ties.');
  }
  $('effect').textContent=
-   offset?'A negative reduction means the retrospective adjustment increased RMSE.':
+   offset?(row.improvement<0?'The adjustment increased RMSE. Negative reductions show deterioration.':'A negative reduction means the adjustment increased RMSE.'):
    'Ties stay in the win-rate denominator.';
  if(row.test){
    const p=row.test;
@@ -150,7 +158,7 @@ function render(){
  $('detailTitle').textContent='Shared lead days · '+num(r.n)+' stations';
  $('detail').innerHTML=table(['Day',left+(ens?measure:''),right+(ens?' MAE':''),offset?'Share':'Difference',offset?'RMSE reduction':'Win rate','Samples A / B'],
    r.days.map(k=>{const t=r.byDay[k];return `<tr class="${d===k?'active':''}"><td>${k}</td><td>${fmt(t.left)}</td><td>${fmt(t.right)}</td><td>${value(t)}${t.split?'<small>Mean and majority differ</small>':''}</td><td>${offset?signed(t.improvement):fmt(100*t.w/t.n)}%</td><td>${num(t.nl)} / ${num(t.nr)}</td></tr>`}));
- $('caveat').textContent=offset?'Raw, bias and corrected scores use the same stations at every plotted lead. The offset may include scored observations. This is a retrospective diagnostic. Improvement on future forecasts remains unknown.':
+ $('caveat').textContent=offset?'Raw and corrected RMSE use the same stations across all plotted leads, weighting each station’s MSE equally. Historical systematic share is not a guaranteed gain. '+(selection.earlier?'Each lead needs at least 50% of expected earlier samples. The split uses valid dates. Some early forecasts may have been issued before training ended. MAE cannot be corrected from these summaries.':'Scored observations may enter the retrospective fit.'):
    'Paired stations can have different forecast cycles and valid times. These are descriptive comparisons. Product changes can also involve resolution, training data or initialization.';
 }
 
@@ -226,7 +234,7 @@ const fips='01 02 04 05 06 08 09 10 11 12 13 15 16 17 18 19 20 21 22 23 24 25 26
 function stateName(code){return features.features.find(f=>f.id===fips[states.indexOf(code)])?.properties.name}
 async function start(){
  [meta,geo]=await Promise.all([fetchData('data/meta.json'),fetchData('geo/us-counties-10m.json')]);
- if(meta.schema!==4||meta.lead_version!==1)throw Error('Incompatible data');
+ if(meta.schema!==5||meta.lead_version!==2||meta.rmse_aggregation!=='equal_station_mse'||meta.prior_coverage_percent!==50)throw Error('Incompatible data');
  lookup=Object.fromEntries(meta.order.map(id=>[meta.registry[id].label,id]));
  features=topojson.feature(geo,geo.objects.states);
  features.features=features.features.filter(f=>fips.includes(f.id));
@@ -237,6 +245,7 @@ async function start(){
  if(['temp','mae','rain'].includes(q.get('field')))$('field').value=q.get('field');
  $('omit').checked=q.get('omit')==='1';
  if(q.get('contrast')==='probability')$('contrast').value='probability';
+ if(['RMSE_prior','RMSE_pool','RMSE_bc'].includes(q.get('fit')))$('fit').value=q.get('fit');
  configure(q.get('choice'));
  document.querySelector('nav').onclick=e=>{if(e.target.dataset.mode){mode=e.target.dataset.mode;configure();update()}};
  $('controls').onchange=update;$('contrast').onchange=update;$('omit').onchange=()=>{const url=new URL(location.href);url.searchParams.set('omit',+$('omit').checked);history.replaceState(null,'',url);renderDifficulty()};$('search').oninput=renderStations;

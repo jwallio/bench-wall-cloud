@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const root = process.argv[2] || '.cache/phase3-revised';
+const root = process.argv[2] || '.cache/offset/data';
 const code = fs.readFileSync('site/app.js', 'utf8');
 const dom = new Map();
 const element = id => {
@@ -20,7 +20,7 @@ const checks = `
  META = await (await fetch('data/meta.json')).json();
  STATES = await (await fetch('data/states.json')).json();
  VM=META.vm; W=META.windows; L=META.leads;
- assert.throws(()=>configureModels({...META,schema:2}),/version 4/);
+ assert.throws(()=>configureModels({...META,schema:2}),/version 5/);
  configureModels(META);
  assert.equal(Object.keys(META.registry).filter(n=>n.includes('WeatherNext 3')).length,4);
  assert(!MS.some(m=>m.ens||m.id.includes('WeatherNext 3')));
@@ -70,7 +70,15 @@ const checks = `
  S.region='nc'; R=REG.nc; NC=await loadStations('NC');
  await prepare(scope());assert(Number.isFinite(skillSeries(scope().obj,g)[1]));
  assert.equal(paired(scope(),g,'Climatology',1).n,73);
- S.m='MAE'; S.w=7; S.lead=6;await prepare(scope());
+ S.m='RMSE_prior';configureModels(META);await prepare(scope());renderHead();
+ assert(!MS.some(m=>m.base));assert(!skillable());
+ assert.equal(coverage(scope(),g,1).n,73);
+ assert.equal(fmt(series(scope().obj,g)[1]),'2.24');
+ assert($('#tiernote').textContent.includes('90 prior days'));
+ assert(!fixed.rows.Climatology);
+ S.m='RMSE_pool';configureModels(META);await prepare(scope());renderHead();
+ assert($('#tiernote').textContent.includes('pooled across leads'));
+ S.m='MAE';configureModels(META); S.w=7; S.lead=6;await prepare(scope());
  const nc=paired(scope(),g,p,6);
  assert.equal(nc.n,74);
  assert.equal(Math.round(nc.reference*1000),5344);

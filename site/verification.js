@@ -2,7 +2,7 @@
 const Verify = (() => {
   function check(file, meta, start) {
     const size=meta.stations.length*meta.leads.length;
-    if(file.version!==1 || file.digest!==meta.statistics_sha256 || file.start!==start ||
+    if(file.version!==(meta.lead_version??1) || file.digest!==meta.statistics_sha256 || file.start!==start ||
        file.stations?.length!==meta.stations.length || !file.stations.every((id,i)=>meta.stations[i].id===id) ||
        !file.rows || !Array.isArray(file.order) || JSON.stringify(Object.keys(file.rows))!==JSON.stringify(file.order))throw Error('Incompatible lead file');
     for(const [id,row] of Object.entries(file.rows)){
@@ -24,7 +24,8 @@ const Verify = (() => {
         leads:meta.leads.filter(d=>indices.some(i=>valid(i,d)))};
     }
     const unit=i=>national?meta.stations[i].state:meta.stations[i].division;
-    return {rows,indices,scale,metric,unit,leads:meta.leads,meta,national};
+    const rms=meta.rmse_aggregation==='equal_station_mse'&&metric.startsWith('RMSE');
+    return {rows,indices,scale,metric,unit,leads:meta.leads,meta,national,rms};
   }
 
   // The state/division mean gets weight n_g/N. Its cluster score is
@@ -54,15 +55,16 @@ const Verify = (() => {
     const groups=new Map();
     for(const i of indices){
       if(!a.valid(i,d)||!b.valid(i,d))continue;
-      const l=a.tick(i,d),r=b.tick(i,d),diff=loss(ds.metric,ds.scale,l)-loss(ds.metric,ds.scale,r);
-      n++;x+=l;y+=r;total+=diff;w+=Number(diff<0);
+      const l=a.tick(i,d),r=b.tick(i,d),diff=ds.rms?l*l-r*r:loss(ds.metric,ds.scale,l)-loss(ds.metric,ds.scale,r);
+      n++;x+=ds.rms?l*l:l;y+=ds.rms?r*r:r;total+=diff;w+=Number(diff<0);
       samples+=a.count(i,d);referenceSamples+=b.count(i,d);
       const key=unit(i),g=groups.get(key)||{sum:0,count:0};
       g.sum+=diff;g.count++;groups.set(key,g);
     }
     if(!n)return null;
     const direction=consistency(groups,n,total,ds.meta.t975_micro);
-    return {n,w,p:w/n,samples,referenceSamples,value:x/n/ds.scale,reference:y/n/ds.scale,
+    const score=v=>(ds.rms?Math.sqrt(v/n):v/n)/ds.scale;
+    return {n,w,p:w/n,samples,referenceSamples,value:score(x),reference:score(y),
       direction,sig:direction!==0,units:groups.has(null)?0:groups.size};
   }
 
@@ -88,9 +90,9 @@ const Verify = (() => {
         for(const i of indices){
           const q=a.tick(i,d);
           sum+=q;samples+=a.count(i,d);
-          terms+=ds.metric==='RMSE'?q*q:q;
+          terms+=ds.metric.startsWith('RMSE')?q*q:q;
         }
-        return {n,samples,value:sum/n/ds.scale,terms};
+        return {n,samples,value:(ds.rms?Math.sqrt(terms/n):sum/n)/ds.scale,terms};
       });
     }
     return {indices,n,rows,excluded};

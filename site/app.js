@@ -10,12 +10,13 @@ REG.us={id:'us',name:'the U.S.',label:'United States',conus:1};
 const AB2FIPS={AL:'01',AK:'02',AZ:'04',AR:'05',CA:'06',CO:'08',CT:'09',DE:'10',DC:'11',FL:'12',GA:'13',HI:'15',ID:'16',IL:'17',IN:'18',IA:'19',KS:'20',KY:'21',LA:'22',ME:'23',MD:'24',MA:'25',MI:'26',MN:'27',MS:'28',MO:'29',MT:'30',NE:'31',NV:'32',NH:'33',NJ:'34',NM:'35',NY:'36',NC:'37',ND:'38',OH:'39',OK:'40',OR:'41',PA:'42',RI:'44',SC:'45',SD:'46',TN:'47',TX:'48',UT:'49',VT:'50',VA:'51',WA:'53',WV:'54',WI:'55',WY:'56',PR:'72'};
 const FIPS2AB=Object.fromEntries(Object.entries(AB2FIPS).map(([a,f])=>[f,a]));
 const TIERS={raw:'Raw single runs', ensemble:'Ensembles', station:'Station-trained'};
-const corrected=()=>S.m.endsWith('_bc');
+const prior=()=>['RMSE_prior','RMSE_pool'].includes(S.m);
+const corrected=()=>prior()||S.m.endsWith('_bc');
 const isChance=()=>['ETS','HSS'].includes(S.m);
 const modelLabel=m=>m.id==='Climatology'&&isChance()?'Chance reference':m.s;
 let MS=[], MSI={};
 function configureModels(meta) {
-  if (meta.schema!==4 || meta.lead_version!==1 || !meta.t975_micro) throw Error('Update the score files to version 4');
+  if (meta.schema!==5 || meta.lead_version!==2 || !meta.t975_micro || meta.rmse_aggregation!=='equal_station_mse' || meta.prior_coverage_percent!==50) throw Error('Update the score files to version 5');
   const styles=['--c1','--c5','--c4','--c3','--c7','--c8','--c2','--c6'];
   const current=meta.order.filter(id=>{
     const item=meta.registry[id];
@@ -37,16 +38,18 @@ function configureModels(meta) {
 // forecast length (hours) of short-range models; dynamical.org scores only lead days a model covers completely
 const HOURS={'NOAA HRRR':48,'NOAA RRFS, virtual':84,'NOAA RRFS ENS, virtual':60,'NOAA REFS, virtual':60,'ECCC HRDPS':48};
 const naWhy=(m,i)=>HOURS[m.id]&&(i+1)*24>HOURS[m.id]?`${m.s} runs to ${HOURS[m.id]} h, so day ${i} (hours ${i*24}–${i*24+23}) isn't fully covered. dynamical.org only scores complete lead days.`:'No score for this lead day.';
-const MET={RMSE:{l:'RMSE',b:'lower',r:0,u:1},RMSE_bc:{l:'RMSE · offset-corrected (retrospective)',b:'lower',r:0,u:1},MAE:{l:'MAE',b:'lower',r:0,u:1},MAE_bc:{l:'MAE · offset-corrected (retrospective)',b:'lower',r:0,u:1},Bias:{l:'Bias',b:'target',r:0,u:1},CRPS:{l:'CRPS',b:'lower',r:0,u:1},CRPS_bc:{l:'CRPS · offset-corrected (retrospective)',b:'lower',r:0,u:1},
+const MET={RMSE:{l:'RMSE',b:'lower',r:0,u:1},RMSE_prior:{l:'RMSE · offset-corrected (out-of-sample)',b:'lower',r:0,u:1},RMSE_pool:{l:'RMSE · offset-corrected (pooled leads)',b:'lower',r:0,u:1},RMSE_bc:{l:'RMSE · offset-corrected (retrospective)',b:'lower',r:0,u:1},MAE:{l:'MAE',b:'lower',r:0,u:1},MAE_bc:{l:'MAE · offset-corrected (retrospective)',b:'lower',r:0,u:1},Bias:{l:'Bias',b:'target',r:0,u:1},CRPS:{l:'CRPS',b:'lower',r:0,u:1},CRPS_bc:{l:'CRPS · offset-corrected (retrospective)',b:'lower',r:0,u:1},
  ETS:{l:'ETS',b:'higher',r:0,u:0},HSS:{l:'HSS',b:'higher',r:0,u:0},FSS:{l:'FSS',b:'higher',r:0,u:0},FrequencyBias:{l:'Frequency bias',b:'target',r:1,u:0}};
 /* metric guide: rec 1 = recommended starting point, 2 = for specific questions */
 const GUIDE={temperature_2m:[
  ['RMSE',1,'Overall error','Typical size of the miss, with big misses counting extra (square root of the mean squared forecast − observed difference).','0 is perfect; lower is better.','Use this when a few large errors would matter more than many small ones.'],
  ['Bias',1,'Too warm or too cold','Average of forecast − observed. Positive means forecasts run warm; negative, cold.','0 is perfect; closer to 0 is better.','Compare with RMSE. A large bias suggests a possible offset. Check that it persists on later observations.'],
- ['RMSE_bc',1,'Overall error','RMSE after removing each station\'s 180-day average error for that model.','0 is perfect; lower is better.','A diagnostic of systematic offsets. The 180-day mean pools all leads and can include observations being scored.'],
+ ['RMSE_prior',1,'Earlier bias by lead','Subtract the station and lead’s average error from the part of the 180-day record before this window.','Lower is better.','A negative reduction means the earlier bias made forecasts worse. Available through 90-day windows.'],
+ ['RMSE_pool',2,'Earlier bias across leads','Subtract one station offset fitted on earlier samples across supported leads.','Lower is better.','Pooling weights each lead by its earlier sample count.'],
+ ['RMSE_bc',2,'Overall error','RMSE after removing each station\'s 180-day average error for that model.','0 is perfect; lower is better.','A diagnostic of systematic offsets. The 180-day mean pools all leads and can include observations being scored.'],
  ['CRPS',2,'Ensemble accuracy','Scores the whole spread of ensemble members against what happened, in °C/°F. For single-run models it equals MAE.','0 is perfect; lower is better.','Use when comparing ensembles (GEFS, IFS ENS, AIFS ENS) as probability forecasts, since it rewards a spread that is the right width.'],
  ['MAE',2,'Typical miss','Average size of the miss, every miss counted equally.','0 is perfect; lower is better.','Less swayed by a few big busts than RMSE. Use it when you care about ordinary days more than outliers.'],
- ['MAE_bc',2,'Typical miss','MAE after removing each station\'s 180-day average error.','0 is perfect; lower is better.','Same idea as offset-corrected RMSE, with every miss weighted equally.'],
+ ['MAE_bc',2,'Typical miss','MAE after removing each station\'s 180-day average error.','0 is perfect; lower is better.','Dynamical supplies this retrospective value. A new MAE cannot be calculated from bias and RMSE summaries.'],
  ['CRPS_bc',2,'Ensemble accuracy','CRPS after removing each station\'s 180-day average error.','0 is perfect; lower is better.','Compares ensembles once their steady warm or cold offsets are removed.']],
 precipitation_surface:[
  ['ETS',1,'Rain/no-rain skill','Equitable threat score: how well wet 6-hour periods (0.1 mm/h or more) were forecast, after removing the hits a random forecast would get.','−1/3 to 1. 0 is no skill, 1 is perfect; higher is better.','Start here. The standard skill score for whether it rains.'],
@@ -79,7 +82,7 @@ async function loadSupport(id) {
   const response = await fetch('data/support/' + id + '.bin');
   if (!response.ok) throw Error('Missing matched scores for ' + id);
   const data = await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).json();
-  if (data.schema !== 4 || data.digest !== META.statistics_sha256 ||
+  if (data.schema !== 5 || data.digest !== META.statistics_sha256 ||
       JSON.stringify(data.order) !== JSON.stringify(META.order) ||
       !data.minimum || !data.skill || !data.n || !data.samples || !data.eligible ||
       !(id === 'US' ? data.pairs && data.states && ['AK','HI','PR'].every(k=>data.outside?.[k]) : data.stations && data.groups)) {
@@ -136,7 +139,7 @@ const unitText=p=>num(p.units)+(dataset.national?' states':' climate divisions')
 const fixedSeries=id=>L.map(d=>fixed.rows[id]?.[d]?cv(fixed.rows[id][d].value):NaN);
 async function loadStations(abbr){if(STC[abbr])return STC[abbr];const d=await fetch(`data/st/${abbr}.json`).then(r=>{if(!r.ok)throw new Error(abbr);return r.json()});
  const support = await loadSupport(abbr);
- if(d.digest!==support.digest)throw Error("Mixed station data for "+abbr);
+ if(d.digest!==support.digest||JSON.stringify(d.vm)!==JSON.stringify(META.vm)||JSON.stringify(d.scale)!==JSON.stringify(META.scale))throw Error("Mixed station data for "+abbr);
  const lay={vm:d.vm,windows:d.windows},per=d.windows.length*d.leads.length,out={};
  for(const[sid,ms]of Object.entries(d.s)){const o={__f:lay};for(const[m,str]of Object.entries(ms)){const parts=str.split(','),arr=new Float64Array(parts.length);for(let i=0;i<parts.length;i++){const sc=d.scale[Math.floor(i/per)];arr[i]=parts[i]===''?NaN:+parts[i]/sc}o[m]=arr}out[sid]=o}
  for (const [id,row] of Object.entries(out)) {
@@ -334,7 +337,9 @@ function renderHead(){
    'At least two eligible forecasts are needed for a comparison.';
  $('#finding').title=pair?sampleText(pair)+' · runner-up '+num(pair.referenceSamples)+' samples':'';
  $('#finding').textContent=explanation+(pair&&first.c.n!==pair.n?' The pair shares more stations than the full ranking.':'')+(sc.kind==='station'?' One station cannot establish geographic consistency.':'');
- $('#tiernote').textContent=corrected()?
+ $('#tiernote').textContent=prior()?
+  'Out-of-sample by valid time · '+(180-S.w)+' prior days · '+(S.m==='RMSE_pool'?'pooled across leads':'separate offset for each lead')+'. At least 50% of expected prior samples required. MAE cannot be corrected from summaries.':
+  corrected()?
   'Retrospective model offsets pool 180 days across leads and can include observations being scored. Bench fits baseline offsets on earlier observations only, so these baselines are excluded here.':
   S.tier==='station'?'WeatherNext 3 uses a station-trained prediction head on a 0.05° grid. These are ensemble means.':
   S.tier==='ensemble'?(S.m==='CRPS'?'Only products with individual members can supply CRPS.':'Scores use the ensemble mean. Choose CRPS to evaluate the full distribution.'):
@@ -358,6 +363,7 @@ function renderDeep(){if(!META||!R)return;const sc=scope(),ms=models(sc).filter(
    return `<div class="r" title="${esc(sampleText(c))}"><span>${esc(modelLabel(m))}<small>n=${num(c.n)}</small></span><div class="t" style="--c:var(${m.c})"><i style="width:${(h.d+1)/L.length*100}%"></i></div><b>${label}</b></div>`;
  }).join('');
  // recent vs long-term
+ $('#deepnote').parentElement.hidden=prior();
  const w1=30,w2=180;const rcRows=ms.map(m=>{const a=seriesX(sc.obj,m.id,S.v,S.m,w1,1),b=seriesX(sc.obj,m.id,S.v,S.m,w2,1);return[m,a&&a[S.lead],b&&b[S.lead]]}).filter(r=>Number.isFinite(r[1])&&Number.isFinite(r[2]));
  $('#rcnote').textContent=rcRows.length?`${MET[S.m].l} at day ${S.lead} over the last 30 days against the last 180. Negative changes mean lower loss recently. The windows overlap and station sets may differ.`:'Needs both 30- and 180-day scores for this view.';
  $('#rc').innerHTML=rcRows.length?`<thead><tr><th>Model</th><th>30 days</th><th>180 days</th><th>Change</th></tr></thead><tbody>${rcRows.map(([m,a,b])=>{const d=difference(a,b);
@@ -514,6 +520,7 @@ function viewSummary(){
    const param=new URLSearchParams({mode,area:S.region.toUpperCase(),day:S.lead,days:S.w,
      field:S.v==='precipitation_surface'?'rain':S.m.startsWith('MAE')?'mae':'temp'});
    if(mode==='difficulty')param.set('choice',S.tier);
+   if(mode==='offset'&&(prior()||S.m==='RMSE_bc'))param.set('fit',S.m);
    if(mode==='offset'&&MSI[S.mapModel]&&!MSI[S.mapModel].base)param.set('choice',S.mapModel);
    a.href='experiments/?'+param;
  }
@@ -529,7 +536,7 @@ async function renderAll(){
  $('main').hidden=false;$('main').inert=false;renderHead();drawMap();renderFocus();renderScores();renderStrip();renderDeep();renderCase();writeURL();viewSummary()}
 function setLead(i){S.lead=i;$$('#lead button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.i===i));renderAll()}
 function fillMetric(){const have=new Set(VM.filter(([v])=>v===S.v).map(([,m])=>m)),g=GUIDE[S.v].filter(x=>have.has(x[0]));if(!have.has(S.m))S.m=g[0][0];
- const opt=x=>`<option value="${x[0]}"${x[0]===S.m?' selected':''}>${esc(MET[x[0]].l)}${x[0].endsWith('_bc')?'':' · '+esc(x[2])}</option>`;
+ const opt=x=>`<option value="${x[0]}"${x[0]===S.m?' selected':''}>${esc(MET[x[0]].l)}${x[0].includes('_')?'':' · '+esc(x[2])}</option>`;
  $('#metric').innerHTML=`<optgroup label="Recommended">${g.filter(x=>x[1]===1).map(opt).join('')}</optgroup><optgroup label="For specific questions">${g.filter(x=>x[1]===2).map(opt).join('')}</optgroup>`}
 function renderGuide(){const g=gfor(S.v,S.m);$('#mhelp').innerHTML=g?`<b>${esc(MET[S.m].l)}:</b> ${esc(g[3])} ${esc(g[4])} <button class="lnk" id="tog">How to choose a score</button>`:'';
  const t=$('#tog');if(t)t.onclick=()=>$('#scores').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
@@ -541,6 +548,12 @@ function refreshCatalogue(){
  if(S.m.startsWith('CRPS'))S.tier='ensemble';
  if(S.v==='precipitation_surface'&&S.tier==='station')S.tier='raw';
  if(!VM.some(([v,m])=>v===S.v&&m===S.m))S.m=S.v==='temperature_2m'?'RMSE':'ETS';
+ if(prior()&&S.w===180)S.w=90;
+ $$('#win button').forEach(b=>{
+   b.disabled=prior()&&+b.dataset.w===180;
+   b.title=b.disabled?'The full 180 days leave no earlier training period.':'';
+   b.setAttribute('aria-pressed',+b.dataset.w===S.w);
+ });
  configureModels(META);
  fillMetric();
  $('#tier').value=S.tier;
@@ -600,7 +613,7 @@ function wire(){
   `Model scores come from the <a href="https://dynamical.org/scorecard/">dynamical.org forecast scorecard</a>, rebuilt ${esc(fmtD(META.period_end))}. They cover forecasts verified through that date; the longest window starts ${esc(fmtD(META.period_start_max||META.period_start_180||META.period_end))}. dynamical.org publishes them under CC BY-NC-SA 4.0, and the derived scores on this site carry the same license.`,
   'Truth is hourly ASOS airport observations from the Iowa Environmental Mesonet. Each station is matched to the nearest forecast grid point. Lead day 0 covers hours 0–23 after the forecast run, day 1 hours 24–47, and so on.',
   'For precipitation, forecasts and observations are first averaged to 6-hour rates, shown here per day. A "wet" period is a 6-hour mean rate of 0.1 mm/h or more; ETS, HSS, frequency bias and FSS count wet and dry periods.',
-  'Ensemble means describe the average prediction. CRPS uses individual members. Model offsets are retrospective 180-day means pooled across leads. They can include scored observations. Bench fits reference offsets before each window and omits references from corrected views.',
+  'Ensemble means describe the average prediction. CRPS uses individual members. Bench estimates a temperature offset from earlier valid times, separately by lead or pooled. Dynamical’s retrospective scores can include scored observations. Corrected views omit references.',
   'Short-range models stop early because dynamical.org only scores lead days a model covers completely: HRRR and HRDPS (48 h) through day 1, RRFS ENS and REFS (60 h) through day 1, RRFS (84 h) through day 2.',
   'Regional scores give equal weight to stations. Models with at least 90% coverage in the same class share a station set. Partial scores use their available stations. Each comparison uses only stations shared by the two forecasts.',
   'All lead curves use one station intersection. Consistency uses state or climate division differences weighted by station count. Nearby units can still share weather.',

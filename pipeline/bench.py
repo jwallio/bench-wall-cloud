@@ -21,9 +21,9 @@ from pathlib import Path
 import numpy as np
 import polars as pl
 if __package__:
-    from .matching import publish, registry, NO_EVENTS, UNDEFINED, LOW_COVERAGE
+    from .matching import publish, registry, NO_EVENTS, UNDEFINED, LOW_COVERAGE, NO_PRIOR
 else:
-    from matching import publish, registry, NO_EVENTS, UNDEFINED, LOW_COVERAGE
+    from matching import publish, registry, NO_EVENTS, UNDEFINED, LOW_COVERAGE, NO_PRIOR
 
 SCORECARD = 'https://assets.dynamical.org/scorecard'
 ASOS = 'https://data.source.coop/dynamical/asos-parquet/year={year}/data.parquet'
@@ -37,6 +37,8 @@ CLIM_YEARS_N = 10
 WET = 0.1  # mm/h, dynamical.org's wet threshold for 6-hour mean rates
 BASELINE_COVERAGE_PERCENT = 75
 OFFSET_DAYS = 180
+PRIOR_METRICS = ('RMSE_prior', 'RMSE_pool')
+VM.extend(('temperature_2m', m) for m in PRIOR_METRICS)
 
 
 def log(*a):
@@ -86,6 +88,66 @@ def load_stations(cache: Path) -> dict:
         st[r['station_id']] = dict(id=r['station_id'], name=clean_name(r['name']), lat=round(lat, 4), lon=round(lon, 4),
                                    state=r['state'], county=r['county'] or '', elev=elev)
     return st
+
+
+PRIOR_COVERAGE_PERCENT = 50
+
+
+def prior_scores(rmse, bias, long_bias, n, long_n, aligned, days):
+    """Station × model × lead. Subtract nested signed-error sums before rounding."""
+    # Estimate cadence separately for each model/lead, using positive Bias counts.
+    import warnings
+    with warnings.catch_warnings():
+        warnings.filterwarnings('ignore', 'All-NaN slice encountered')
+        twice = np.nanmedian(np.where(n > 0, n, np.nan), axis=0) * 2
+    typical = np.nan_to_num(twice).astype(np.int64)
+    denominator = 200 * days
+    floor = np.maximum(1, (typical * (180-days) * PRIOR_COVERAGE_PERCENT
+                           + denominator-1) // denominator)
+    prior_n = long_n.astype(np.int64) - n
+    ok = (aligned & (n > 0) & (prior_n >= floor) & np.isfinite(long_bias)
+          & np.isfinite(bias) & np.isfinite(rmse) & (rmse >= np.abs(bias)))
+    total = np.where(ok, long_bias.astype(float)*long_n - bias.astype(float)*n, 0)
+    pooled_n = np.where(ok, prior_n, 0).sum(-1, keepdims=True)
+    offsets = (total / np.maximum(prior_n, 1),
+               total.sum(-1, keepdims=True) / np.maximum(pooled_n, 1))
+    # Same scored stations for both estimators. Preserve deterioration.
+    return [np.where(ok, np.sqrt(np.maximum(0, rmse.astype(float)**2
+                                             - 2*c*bias + c*c)), np.nan) for c in offsets]
+
+
+def add_prior_scores(df, values, counts, flags, windows, leads):
+    if 180 not in windows:
+        raise ValueError('180-day Bias required for prior offsets')
+    width = len(windows)*len(leads)
+    def block(metric, array):
+        start = VM.index(('temperature_2m', metric))*width
+        return array[:, :, start:start+width].reshape(*array.shape[:2], len(windows), len(leads))
+
+    # Validate dates per station rather than assuming that all stations report daily.
+    ends = {}
+    for metric in ('Bias', 'RMSE'):
+        rows = df.filter((pl.col('variable') == 'temperature_2m') & (pl.col('metric') == metric))
+        dates = np.full((*values.shape[:2], width), -1, np.int64)
+        dates[rows['sid'].to_numpy(), rows['mid'].to_numpy(), rows['cell'].to_numpy() % width] = (
+            rows['max_valid'].cast(pl.Int64).fill_null(-1).to_numpy())
+        ends[metric] = dates.reshape(*values.shape[:2], len(windows), len(leads))
+    bias, rmse = block('Bias', values), block('RMSE', values)
+    n, nr = block('Bias', counts), block('RMSE', counts)
+    k = windows.index(180)
+    for j, w in enumerate(windows):
+        if w not in (7, 14, 30, 90):
+            continue
+        end = ends['Bias'][:, :, j]
+        aligned = ((end >= 0) & (end == ends['Bias'][:, :, k]) & (end == ends['RMSE'][:, :, j])
+                   & (n[:, :, j] == nr[:, :, j]))
+        scores = prior_scores(rmse[:, :, j], bias[:, :, j], bias[:, :, k],
+                              n[:, :, j], n[:, :, k], aligned, w)
+        for metric, score in zip(PRIOR_METRICS, scores):
+            block(metric, values)[:, :, j] = score
+            block(metric, counts)[:, :, j] = nr[:, :, j]
+            block(metric, flags)[:, :, j] = np.where(
+                (nr[:, :, j] >= 0) & ~np.isfinite(score), NO_PRIOR, 0)
 
 
 def build_scores(out: Path, cache: Path, *, intermediate=False):
@@ -139,6 +201,7 @@ def build_scores(out: Path, cache: Path, *, intermediate=False):
         dry = ((flags[:, :, c] == UNDEFINED) & (counts[:, :, c] > 0)
                & (counts[:, :, c] == counts[:, :, freq]) & (flags[:, :, freq] == UNDEFINED))
         flags[:, :, c][dry] = NO_EVENTS
+    add_prior_scores(df, values, counts, flags, windows, leads)
     period_end = df['max_valid'].max(); w_max = max(windows)
     pstart = df.filter(pl.col('wd') == w_max)['min_valid'].min()
     fmt_d = lambda v: (v if isinstance(v, dt.datetime) else dt.datetime.fromtimestamp(v / 1e9, dt.UTC)).strftime('%Y-%m-%d')
@@ -148,7 +211,7 @@ def build_scores(out: Path, cache: Path, *, intermediate=False):
                 period_end=fmt_d(period_end), period_start_max=fmt_d(pstart), period_start_180=fmt_d(pstart),
                 units={'temperature_2m': 'degC', 'precipitation_amount': 'mm/day'},
                 stations=[stations[s] for s in ids], registry=registry(models),
-                schema=2, statistics_sha256=digest, baseline_coverage_percent=BASELINE_COVERAGE_PERCENT)
+                schema=2, prior_coverage_percent=PRIOR_COVERAGE_PERCENT, statistics_sha256=digest, baseline_coverage_percent=BASELINE_COVERAGE_PERCENT)
     # The baseline step reads the unfiltered station cube. Never re-average
     # the already matched regional summaries or rounded station exports.
     np.savez(cache / 'scores_arrays.npz', values=values, counts=counts, flags=flags,

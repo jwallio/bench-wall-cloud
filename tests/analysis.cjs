@@ -9,9 +9,10 @@ const corrected=ds({x:model([[90,160],[150,300],[900,null],[100,900]])});
 const o=A.offsets(raw,bias,corrected,'x');
 assert.equal(o.n,2); // missing correction at one lead and zero RMSE each exclude a site everywhere
 assert.equal(o.byDay[0].value,12.5);
-assert.equal(o.byDay[0].left,1.5);
-assert.equal(o.byDay[0].right,1.2);
-assert.equal(Math.round(o.byDay[0].improvement*100),2000);
+assert.equal(Math.round(o.byDay[0].left*1000),1581);
+assert.equal(Math.round(o.byDay[0].right*1000),1237);
+assert.equal(Math.round(o.byDay[0].improvement*100),2177);
+assert(A.offsets(corrected,bias,raw,'x').byDay[0].improvement<0);
 assert.equal(A.offsets(raw,bias,ds({}),'x').n,0);
 const comparison=A.comparison(raw,corrected,'x','x');
 assert.equal(comparison.n,3);

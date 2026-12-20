@@ -30,24 +30,27 @@ GitHub Actions (daily, ~3 min)                       Cloudflare
   kernel is compiled with Numba. Peak memory is about 2 GB.
 - `.cache/` (kept by GitHub Actions): the last 11 years of hourly observations as compact 16-bit arrays
   (~200 MB) and the compiled kernel. Daily runs re-read only the current year.
-- `pipeline/matching.py` builds the schema 4 registry and station sets. Raw single runs, ensembles and
+- `pipeline/matching.py` builds the schema 5 registry and station sets. Raw single runs, ensembles and
   station-trained products rank separately. See the [methodology](site/methodology/index.html).
-- `dist/` contains the site and generated files. The December 20 fixture uses about 145 MB for generated data,
+- `dist/` contains the site and generated files. The December 20 fixture uses about 168 MB for generated data,
   including gzip-compressed regional support files loaded on demand.
 
 ## Local verification
 
 Run `python -m unittest discover -s tests -v` and `node --check site/app.js`. Run
-`node tests/scorecard.cjs .cache/phase3-revised` against the pinned schema 4 build. The snapshot checks need
+`node tests/scorecard.cjs .cache/offset/data` against the pinned schema 5 build. The snapshot checks need
 the untracked inputs and outputs described in [Phase 1 verification](docs/phase1-verification.md).
-Keep `.cache/verified` frozen at Phase 1. For the same inputs, set `BENCH_OFFLINE=1` and run
-`python pipeline/bench.py all --cache .cache/inputs --out .cache/phase3-revised`. The [coverage and horizon audit](docs/phase1-audit.md)
+Keep `.cache/verified` and `.cache/phase3-revised` frozen. Copy `statistics.parquet`, `stations.csv` and `obs/` from `.cache/inputs` to `.cache/offset-inputs`. For an offline build, set `BENCH_OFFLINE=1` and run
+`python pipeline/bench.py all --cache .cache/offset-inputs --out .cache/offset/data`. The [coverage and horizon audit](docs/phase1-audit.md)
 describes the earlier combined station set. The current rankings match stations within each forecast class.
+
+See the [summary-based offset audit](docs/offset-audit.md) for validation, coverage and preview checks.
+The [case archive design](docs/phase4-availability.md) is parked. The corrected scores use only scorecard statistics.
 
 Use `node tests/verification.cjs` and `node tests/analysis.cjs` for the calculation tests. Run
 `node scripts/replay_leads.cjs` and `node scripts/audit_experiments.cjs` to regenerate the
 [lead replay](docs/lead-audit.md) and [experiment checks](docs/experiments-audit.md). The replay
-also needs the frozen builds in `.cache/phase2` and `.cache/phase3-final`. Station arrays for a selected score
+uses the historical `.cache/phase3-revised` build and also needs `.cache/phase2` and `.cache/phase3-final`. Station arrays for a selected score
 and window load on demand from `lead/`. Both views reject mismatched versions or input digests.
 
 The daily build uses the checked-in station lookup. To regenerate it, place the NOAA ZIP at

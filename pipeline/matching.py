@@ -10,7 +10,7 @@ import numpy as np
 ELIGIBLE_PERCENT = 90
 MEDIAN_PERCENT = 50
 SKILL_SCALE = 10_000
-NO_EVENTS, UNDEFINED, LOW_COVERAGE = 1, 2, 3
+NO_EVENTS, UNDEFINED, LOW_COVERAGE, NO_PRIOR = 1, 2, 3, 4
 REFS = ('Climatology', 'Persistence')
 SCALE = {'temperature_2m': 100, 'precipitation_surface': 1000}
 
@@ -125,9 +125,12 @@ def paired_direction(diff, both, groups):
     return np.sign(total)*result
 
 
-def pairs(q, valid, counts, targets, higher, groups):
+def pairs(q, valid, counts, targets, higher, groups, rms=None):
     """Equal-station estimates and a separate test clustered by state."""
     loss = np.where(higher, -q, np.where(targets >= 0, np.abs(q-targets), q))
+    if rms is not None:
+        loss[:, :, rms] = q[:, :, rms]**2
+    terms = np.where(rms, loss, q) if rms is not None else q
     for i in range(q.shape[1]):
         for j in range(i+1, q.shape[1]):
             both = valid[:, i] & valid[:, j]
@@ -136,8 +139,8 @@ def pairs(q, valid, counts, targets, higher, groups):
                 continue
             diff = np.where(both, loss[:, i]-loss[:, j], 0).astype(np.int64)
             direction = paired_direction(diff, both, groups)
-            yield f'{i}/{j}', [n, np.sum(q[:, i], where=both, axis=0, dtype=np.int64),
-                               np.sum(q[:, j], where=both, axis=0, dtype=np.int64),
+            yield f'{i}/{j}', [n, np.sum(terms[:, i], where=both, axis=0, dtype=np.int64),
+                               np.sum(terms[:, j], where=both, axis=0, dtype=np.int64),
                                (diff < 0).sum(0), (diff > 0).sum(0), direction,
                                np.sum(counts[:, i], where=both, axis=0, dtype=np.int64),
                                np.sum(counts[:, j], where=both, axis=0, dtype=np.int64)]
@@ -179,6 +182,10 @@ def summarize(q, counts, finite, names, enabled, powers, scale, national=False, 
     samples = np.sum(counts, where=chosen, axis=0, dtype=np.int64)
     totals = np.sum(q, where=chosen, axis=0, dtype=np.int64)
     avg = np.divide(totals, n*scale, out=np.full(n.shape, np.nan), where=n > 0)
+    rms = powers == 2
+    squares = np.sum(q[:, :, rms]**2, where=chosen[:, :, rms], axis=0, dtype=np.int64)
+    avg[:, rms] = np.sqrt(np.divide(squares, n[:, rms], where=n[:, rms] > 0,
+                                     out=np.full(squares.shape, np.nan))) / scale[rms]
     scores = {name: [None if not np.isfinite(x) else round(float(x), 6) for x in row]
               for name, row in zip(names, avg)}
     stats = dict(n=n.tolist(), samples=samples.tolist(), minimum=floor.tolist(),
@@ -194,7 +201,7 @@ def summarize(q, counts, finite, names, enabled, powers, scale, national=False, 
                              for v, m in vm], per)
         higher = np.repeat([m in ('ETS', 'HSS', 'FSS') for v, m in vm], per)
         stats['pairs'] = {key: [row.tolist() for row in rows]
-                          for key, rows in pairs(q, valid, counts, targets, higher, groups)}
+                          for key, rows in pairs(q, valid, counts, targets, higher, groups, rms)}
     return scores, stats
 
 def lead_files(out, meta, q, counts, finite):
@@ -210,7 +217,7 @@ def lead_files(out, meta, q, counts, finite):
             rows[name] = [np.where(ok, q[:, j, sl], 0).ravel().tolist(),
                           np.where(ok, counts[:, j, sl], -1).ravel().tolist()]
         write(out / 'lead' / f'{start}.bin',
-              dict(version=1, digest=meta['statistics_sha256'], start=start, order=list(rows),
+              dict(version=meta['lead_version'], digest=meta['statistics_sha256'], start=start, order=list(rows),
                    stations=[s['id'] for s in meta['stations']], rows=rows), compressed=True)
 
 
@@ -218,7 +225,8 @@ def publish(out, meta, names, values, counts, flags):
     stations = meta['stations']
     vm = meta['vm']
     per = len(meta['windows'])*len(meta['leads'])
-    scale = [SCALE[v] for v, _ in vm]
+    scale = [1000 if v == 'temperature_2m' and (m.startswith('RMSE') or m == 'Bias')
+             else SCALE[v] for v, m in vm]
     ticks = np.repeat(scale, per)
     powers = np.repeat([2 if m.startswith('RMSE') else 1 if m.startswith(('MAE', 'CRPS')) else 0
                         for _, m in vm], per)
@@ -226,9 +234,10 @@ def publish(out, meta, names, values, counts, flags):
     q = np.rint(np.where(finite, values, 0).astype(np.float64) * ticks).astype(np.int64)
     enabled = np.array([meta['registry'][m]['enabled'] for m in names])
     tiers = [meta['registry'][name]['tier'] for name in names]
-    meta.update(schema=4, t975_micro=CRITICAL, order=names, scale=scale, skill_scale=SKILL_SCALE, eligible_percent=ELIGIBLE_PERCENT,
+    meta.update(schema=5, rmse_aggregation='equal_station_mse', t975_micro=CRITICAL, order=names, scale=scale, skill_scale=SKILL_SCALE, eligible_percent=ELIGIBLE_PERCENT,
                 median_percent=MEDIAN_PERCENT, status_codes={NO_EVENTS: 'undefined (no events)',
-                UNDEFINED: 'undefined', LOW_COVERAGE: 'insufficient coverage'})
+                UNDEFINED: 'undefined', LOW_COVERAGE: 'insufficient coverage',
+                NO_PRIOR: 'undefined (insufficient or unmatched prior data)'})
     geo = json.loads(Path(__file__).with_name('geography.json').read_text())
     for s in stations:
         row = geo.get(s['id'])
@@ -236,7 +245,7 @@ def publish(out, meta, names, values, counts, flags):
             row = [None]*4  # unmatched stations must never inherit stale geography
         s['division'] = row[2]
         s['coast_tenths_km'] = row[3]
-    meta['lead_version'] = 1
+    meta['lead_version'] = 2
     lead_files(out, meta, q, counts, finite)
     by_state = {}
     for i, st in enumerate(stations):
