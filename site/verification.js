@@ -28,8 +28,8 @@ const Verify = (() => {
   }
 
   // The state/division mean gets weight n_g/N. Its cluster score is
-  // sum(d_g) - n_g * mean(d). Compare against 2 cluster-robust SEs (CR1).
-  function consistency(groups,n,total){
+  // sum(d_g) - n_g * mean(d). Use CR1 with the two-sided t cutoff for G-1 df.
+  function consistency(groups,n,total,critical){
     const g=BigInt(groups.size),N=BigInt(n),T=BigInt(total);
     if(g<5n||groups.has(null)||groups.has(undefined))return 0;
     let ss=0n;
@@ -37,7 +37,9 @@ const Verify = (() => {
       const error=N*BigInt(sum)-BigInt(count)*T;
       ss+=error*error;
     }
-    return (g-1n)*N*N*T*T>4n*g*ss ? Math.sign(total):0;
+    const t=critical[groups.size];
+    if(!Number.isSafeInteger(t)||t<=0)throw Error('Missing geographic critical value');
+    return (g-1n)*N*N*T*T*1000000000000n>BigInt(t)**2n*g*ss ? Math.sign(total):0;
   }
 
   function loss(metric,scale,x){
@@ -59,13 +61,21 @@ const Verify = (() => {
       g.sum+=diff;g.count++;groups.set(key,g);
     }
     if(!n)return null;
-    const direction=consistency(groups,n,total);
+    const direction=consistency(groups,n,total,ds.meta.t975_micro);
     return {n,w,p:w/n,samples,referenceSamples,value:x/n/ds.scale,reference:y/n/ds.scale,
       direction,sig:direction!==0,units:groups.has(null)?0:groups.size};
   }
 
   function cohort(ds,ids){
-    const models=[...new Set(ids)].filter(id=>ds.rows[id]?.leads.length);
+    // Partial products remain available for targeted pairs. Never let their
+    // smaller footprint define all the other models' lead curves.
+    const candidates=[...new Set(ids)].filter(id=>ds.rows[id]?.leads.length);
+    const models=candidates.filter(id=>{
+      const row=ds.rows[id];
+      return row.leads.every(d=>ds.indices.filter(i=>row.valid(i,d)).length*100>=
+        ds.meta.eligible_percent*ds.indices.length);
+    });
+    const excluded=candidates.filter(id=>!models.includes(id));
     const indices=models.length?ds.indices.filter(i=>models.every(id=>{
       const a=ds.rows[id];return a.leads.every(d=>a.valid(i,d));
     })):[];
@@ -83,7 +93,7 @@ const Verify = (() => {
         return {n,samples,value:sum/n/ds.scale,terms};
       });
     }
-    return {indices,n,rows};
+    return {indices,n,rows,excluded};
   }
 
   function horizon(rows,normal){

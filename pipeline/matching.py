@@ -1,5 +1,6 @@
 """Equal-station summaries. Each flat cell is metric × window × lead."""
 import gzip
+import math
 import json
 import warnings
 from pathlib import Path
@@ -81,6 +82,34 @@ def skills(q, valid, ref, powers):
     return result, mask.sum(0)
 
 
+def t975(df):
+    """Two-sided 5% cutoff, integer millionths. Integrate t via x=sqrt(df)*tan(theta).
+
+    The density in theta is proportional to cos(theta)**(df-1). The integral
+    follows the standard two-step reduction. This avoids a SciPy dependency.
+    """
+    def integral(theta):
+        s, c = math.sin(theta), math.cos(theta)
+        a, b = theta, s
+        for n in range(2, df):
+            a, b = b, (s*c**(n-1)+(n-1)*a)/n
+        return a if df == 1 else b
+
+    lo, hi = 0., math.pi/2
+    target = .95*integral(hi)
+    for _ in range(56):
+        mid = (lo+hi)/2
+        if integral(mid) < target:
+            lo = mid
+        else:
+            hi = mid
+    return round(math.sqrt(df)*math.tan(hi)*1_000_000)
+
+
+# Index by number of clusters. Include DC and PR for future inventories.
+CRITICAL = [None]*5 + [t975(g-1) for g in range(5, 53)]
+
+
 def paired_direction(diff, both, groups):
     """Integer CR1 test with station-weighted geographic means."""
     total = diff.sum(0).tolist()
@@ -92,7 +121,7 @@ def paired_direction(diff, both, groups):
         g = sum(w > 0 for w in weights)
         # Python integers avoid overflow for squared, scaled sums.
         ss = sum((k*a-w*t)**2 for a, w in zip(by_group, weights))
-        result.append(g >= 5 and (g-1)*k*k*t*t > 4*g*ss)
+        result.append(g >= 5 and (g-1)*k*k*t*t*10**12 > CRITICAL[g]**2*g*ss)
     return np.sign(total)*result
 
 
@@ -197,7 +226,7 @@ def publish(out, meta, names, values, counts, flags):
     q = np.rint(np.where(finite, values, 0).astype(np.float64) * ticks).astype(np.int64)
     enabled = np.array([meta['registry'][m]['enabled'] for m in names])
     tiers = [meta['registry'][name]['tier'] for name in names]
-    meta.update(schema=4, order=names, scale=scale, skill_scale=SKILL_SCALE, eligible_percent=ELIGIBLE_PERCENT,
+    meta.update(schema=4, t975_micro=CRITICAL, order=names, scale=scale, skill_scale=SKILL_SCALE, eligible_percent=ELIGIBLE_PERCENT,
                 median_percent=MEDIAN_PERCENT, status_codes={NO_EVENTS: 'undefined (no events)',
                 UNDEFINED: 'undefined', LOW_COVERAGE: 'insufficient coverage'})
     geo = json.loads(Path(__file__).with_name('geography.json').read_text())

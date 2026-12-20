@@ -3,7 +3,7 @@ import unittest
 
 from scripts.compare_before_after import FIXTURE, ROOT, read
 
-DATA = ROOT/'.cache/phase3-final'
+DATA = ROOT/'.cache/phase3-revised'
 BEFORE = ROOT/'.cache/phase2'
 
 
@@ -13,13 +13,15 @@ class ExperimentTests(unittest.TestCase):
     def test_station_intersection_and_skill(self):
         meta = read(DATA/'meta.json')
         self.assertEqual(meta['schema'], 4)
+        self.assertEqual(meta['t975_micro'][8], 2364624)
+        self.assertEqual(meta['t975_micro'][50], 2009575)
         self.assertEqual(meta['statistics_sha256'], read(FIXTURE)['statistics_sha256'])
         self.assertEqual(read(BEFORE/'states.json'), read(DATA/'states.json'))
         stats = read(BEFORE/'support/US.bin')
         raw = read(DATA/'lead/30.bin')
         self.assertEqual(raw['stations'], [s['id'] for s in meta['stations']])
         # Temperature RMSE, 90 days, all available days in the visible raw view.
-        models = {'NOAA GFS': 10, 'NOAA HRRR': 2, 'ECCC HRDPS': 2,
+        models = {'NOAA GFS': 10, 'NOAA HRRR': 2,
                   'NOAA RRFS, virtual': 3, 'ECMWF AIFS Single': 10,
                   'Climatology': 10, 'Persistence': 10}
         indices = {s: i for i, s in enumerate(raw['stations'])}
@@ -41,7 +43,7 @@ class ExperimentTests(unittest.TestCase):
                             break
                         self.assertEqual(raw['rows'][name][0][i], int(x))
                         self.assertEqual(raw['rows'][name][1][i], int(c[d]))
-        self.assertEqual(len(common), 1156)
+        self.assertEqual(len(common), 2211)
         def threshold(name):
             for d in range(10):
                 def mse(id_):
@@ -49,5 +51,5 @@ class ExperimentTests(unittest.TestCase):
                 if 2*mse(name) > mse('Climatology'):
                     return d-1
             return 9
-        self.assertEqual(threshold('NOAA GFS'), 5)
+        self.assertEqual(threshold('NOAA GFS'), 4)
         self.assertEqual(threshold('ECMWF AIFS Single'), 6)

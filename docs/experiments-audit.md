@@ -27,29 +27,31 @@ All results below use 90-day temperature scores in °C. The map and curves use o
 
 ### Paired RMSE at Day 1
 
-| First | Second | n | First − second | First wins |
-|---|---|---:|---:|---:|
-| AIFS ENS | AIFS Single | 2566 | -0.02 | 59.20% |
-| AIFS ENS | IFS ENS | 2566 | -0.32 | 87.22% |
-| WN3 15d 0.05° | WN3 15d 0.1° | 2539 | -0.38 | 88.34% |
-| WN3 48h 0.05° | WN3 48h 0.1° | 2542 | -0.40 | 89.73% |
-| WN3 15d 0.1° | WeatherNext 2 | 2528 | -0.09 | 51.66% |
-| WN3 48h 0.1° | WeatherNext 2 | 2529 | -0.08 | 50.77% |
-| RRFS | HRRR | 2397 | -0.07 | 65.50% |
-| GEFS | GFS | 2569 | -0.11 | 79.53% |
-| REFS | RRFS ENS | 2397 | -0.02 | 72.55% |
-| HRDPS | HRRR | 1224 | -0.12 | 69.44% |
-| RRFS ENS | RRFS | 2397 | -0.05 | 78.18% |
-| WN3 48h 0.05° | WN3 15d 0.05° | 2544 | -0.01 | 53.69% |
-| WN3 48h 0.1° | WN3 15d 0.1° | 2543 | 0.01 | 33.15% |
+| First | Second | n | First − second | First wins | Median Δ | Mean win / loss margin | Majority reversal |
+|---|---|---:|---:|---:|---:|---:|---|
+| AIFS ENS | AIFS Single | 2566 | -0.02 | 59.20% | -0.02 | 0.08 / 0.07 | No |
+| AIFS ENS | IFS ENS | 2566 | -0.32 | 87.22% | -0.34 | 0.41 / 0.31 | No |
+| WN3 15d 0.05° | WN3 15d 0.1° | 2539 | -0.38 | 88.34% | -0.33 | 0.45 / 0.18 | No |
+| WN3 48h 0.05° | WN3 48h 0.1° | 2542 | -0.40 | 89.73% | -0.36 | 0.46 / 0.18 | No |
+| WN3 15d 0.1° | WeatherNext 2 | 2528 | -0.09 | 51.66% | -0.01 | 0.34 / 0.19 | No |
+| WN3 48h 0.1° | WeatherNext 2 | 2529 | -0.08 | 50.77% | -0.01 | 0.34 / 0.20 | No |
+| RRFS | HRRR | 2397 | -0.07 | 65.50% | -0.06 | 0.17 / 0.13 | No |
+| GEFS | GFS | 2569 | -0.11 | 79.53% | -0.13 | 0.21 / 0.25 | No |
+| REFS | RRFS ENS | 2397 | -0.02 | 72.55% | -0.02 | 0.04 / 0.03 | No |
+| HRDPS | HRRR | 1224 | -0.12 | 69.44% | -0.13 | 0.28 / 0.23 | No |
+| RRFS ENS | RRFS | 2397 | -0.05 | 78.18% | -0.05 | 0.07 / 0.04 | No |
+| WN3 48h 0.05° | WN3 15d 0.05° | 2544 | -0.01 | 53.69% | -0.01 | 0.05 / 0.03 | No |
+| WN3 48h 0.1° | WN3 15d 0.1° | 2543 | 0.01 | 33.15% | 0.01 | 0.03 / 0.04 | No |
 
-### Ensemble CRPS minus sibling MAE
+### Day 1 ensemble comparisons on identical stations
 
-| Pair | n | Day 0 | Day 1 | First lower CRPS |
-|---|---:|---:|---:|---:|
-| AIFS ENS vs AIFS Single | 2566 | -0.27 | -0.35 | 0 |
-| GEFS vs GFS | 2569 | -0.22 | -0.36 | 0 |
-| RRFS ENS vs RRFS | 2397 | -0.20 | -0.28 | 0 |
+The CRPS contrast measures the value of probabilistic information against a point forecast. It favors the ensemble by construction.
+
+| Pair | n | Mean MAE | Single MAE | Δ MAE | CRPS | CRPS − single MAE |
+|---|---:|---:|---:|---:|---:|---:|
+| AIFS ENS vs AIFS Single | 2566 | 1.40 | 1.42 | -0.02 | 1.08 | -0.35 |
+| GEFS vs GFS | 2569 | 1.90 | 1.97 | -0.07 | 1.61 | -0.36 |
+| RRFS ENS vs RRFS | 2397 | 1.61 | 1.64 | -0.03 | 1.36 | -0.28 |
 
 ## NC · Day 1 offset analysis
 
@@ -78,26 +80,28 @@ All results below use 90-day temperature scores in °C. The map and curves use o
 
 ### Paired RMSE at Day 1
 
-| First | Second | n | First − second | First wins |
-|---|---|---:|---:|---:|
-| AIFS ENS | AIFS Single | 77 | -0.03 | 63.64% |
-| AIFS ENS | IFS ENS | 77 | -0.31 | 88.31% |
-| WN3 15d 0.05° | WN3 15d 0.1° | 77 | -0.42 | 85.71% |
-| WN3 48h 0.05° | WN3 48h 0.1° | 77 | -0.45 | 85.71% |
-| WN3 15d 0.1° | WeatherNext 2 | 77 | -0.05 | 55.84% |
-| WN3 48h 0.1° | WeatherNext 2 | 77 | -0.03 | 50.65% |
-| RRFS | HRRR | 77 | 0.00 | 50.65% |
-| GEFS | GFS | 77 | -0.07 | 74.03% |
-| REFS | RRFS ENS | 77 | -0.04 | 90.91% |
-| HRDPS | HRRR | 73 | -0.14 | 84.93% |
-| RRFS ENS | RRFS | 77 | -0.01 | 61.04% |
-| WN3 48h 0.05° | WN3 15d 0.05° | 77 | 0.00 | 48.05% |
-| WN3 48h 0.1° | WN3 15d 0.1° | 77 | 0.02 | 19.48% |
+| First | Second | n | First − second | First wins | Median Δ | Mean win / loss margin | Majority reversal |
+|---|---|---:|---:|---:|---:|---:|---|
+| AIFS ENS | AIFS Single | 77 | -0.03 | 63.64% | -0.04 | 0.07 / 0.06 | No |
+| AIFS ENS | IFS ENS | 77 | -0.31 | 88.31% | -0.37 | 0.39 / 0.29 | No |
+| WN3 15d 0.05° | WN3 15d 0.1° | 77 | -0.42 | 85.71% | -0.48 | 0.52 / 0.20 | No |
+| WN3 48h 0.05° | WN3 48h 0.1° | 77 | -0.45 | 85.71% | -0.51 | 0.54 / 0.17 | No |
+| WN3 15d 0.1° | WeatherNext 2 | 77 | -0.05 | 55.84% | -0.03 | 0.19 / 0.13 | No |
+| WN3 48h 0.1° | WeatherNext 2 | 77 | -0.03 | 50.65% | -0.01 | 0.19 / 0.15 | No |
+| RRFS | HRRR | 77 | 0.00 | 50.65% | -0.01 | 0.15 / 0.16 | Yes |
+| GEFS | GFS | 77 | -0.07 | 74.03% | -0.10 | 0.16 / 0.18 | No |
+| REFS | RRFS ENS | 77 | -0.04 | 90.91% | -0.03 | 0.04 / 0.04 | No |
+| HRDPS | HRRR | 73 | -0.14 | 84.93% | -0.12 | 0.19 / 0.14 | No |
+| RRFS ENS | RRFS | 77 | -0.01 | 61.04% | -0.01 | 0.03 / 0.02 | No |
+| WN3 48h 0.05° | WN3 15d 0.05° | 77 | 0.00 | 48.05% | 0.00 | 0.04 / 0.04 | No |
+| WN3 48h 0.1° | WN3 15d 0.1° | 77 | 0.02 | 19.48% | 0.02 | 0.02 / 0.04 | No |
 
-### Ensemble CRPS minus sibling MAE
+### Day 1 ensemble comparisons on identical stations
 
-| Pair | n | Day 0 | Day 1 | First lower CRPS |
-|---|---:|---:|---:|---:|
-| AIFS ENS vs AIFS Single | 77 | -0.31 | -0.34 | 0 |
-| GEFS vs GFS | 77 | -0.24 | -0.35 | 0 |
-| RRFS ENS vs RRFS | 77 | -0.19 | -0.25 | 0 |
+The CRPS contrast measures the value of probabilistic information against a point forecast. It favors the ensemble by construction.
+
+| Pair | n | Mean MAE | Single MAE | Δ MAE | CRPS | CRPS − single MAE |
+|---|---:|---:|---:|---:|---:|---:|
+| AIFS ENS vs AIFS Single | 77 | 1.38 | 1.40 | -0.02 | 1.06 | -0.34 |
+| GEFS vs GFS | 77 | 1.79 | 1.85 | -0.06 | 1.49 | -0.35 |
+| RRFS ENS vs RRFS | 77 | 1.65 | 1.66 | -0.01 | 1.41 | -0.25 |

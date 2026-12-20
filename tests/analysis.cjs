@@ -15,11 +15,19 @@ assert.equal(Math.round(o.byDay[0].improvement*100),2000);
 assert.equal(A.offsets(raw,bias,ds({}),'x').n,0);
 const comparison=A.comparison(raw,corrected,'x','x');
 assert.equal(comparison.n,3);
-assert.equal(comparison.first,0);
+assert(comparison.byDay[0].split && comparison.byDay[0].value<0);
 assert.equal(comparison.byDay[0].w,1);
 const same=A.comparison(raw,raw,'x','x');
-assert.equal(same.first,undefined);
+const point=ds({e:model([[0],[0],[0],[500]],[0]),x:model([[10],[10],[10],[10]],[0])});
+const reversal=A.comparison(point,point,'e','x').byDay[0];
+assert(reversal.split && reversal.w===3 && reversal.avgWin===0.1 && reversal.avgLoss===4.9);
+const contrasts=A.ensemble(ds({e:model([[0],[0],[null],[100]],[0])}),point,'e','x');
+assert.equal(contrasts.point.n,3);
+assert.equal(contrasts.probability.n,3);
+assert.deepEqual(contrasts.point.byDay[0].points.map(p=>p.i),[0,1,3]);
+assert(contrasts.point.byDay[0].left>contrasts.probability.byDay[0].left);
 assert.equal(same.byDay[0].ties,4);
+assert(!same.byDay[0].split);
 const stations=ds({a:model([[100],[100],[150],[100],[100]]),
  b:model([[200],[200],[300],[200],[200]]),c:model([[100],[100],[150],[500],[100]])},5);
 stations.meta={order:['a','b','c'],registry:Object.fromEntries(['a','b','c'].map(id=>[id,{tier:'raw',enabled:true}])),eligible_percent:90};
@@ -27,4 +35,4 @@ const hard=A.diagnostics(stations,0,'raw');
 assert.deepEqual([...hard.flags],[2]); // exactly 1.5 at every model, vs just one outlier at station 3
 assert.equal(hard.after[0].n,4);
 assert.equal(hard.points.find(p=>p.i===3).spread,4);
-console.log('Passed systematic share, common raw/corrected support, ties, first crossing and shared-failure flags');
+console.log('Passed systematic share, common raw/corrected support, ties, skew, both ensemble contrasts and shared-failure flags');

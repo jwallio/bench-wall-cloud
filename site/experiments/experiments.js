@@ -59,11 +59,13 @@ async function update(){
    if(revision!==token)return;
    const hard=mode==='difficulty',offset=mode==='offset',ens=mode==='ensemble';
    const pair=(ens?Analysis.siblings:Analysis.pairs)[choice];
-   const result=hard?Analysis.diagnostics(a,day,choice):offset?Analysis.offsets(a,b,c,choice):
+   const contrast=$('contrast').value;
+   const both=ens?Analysis.ensemble(a,b,lookup[pair[0]],lookup[pair[1]]):null;
+   const result=ens?both[contrast]:hard?Analysis.diagnostics(a,day,choice):offset?Analysis.offsets(a,b,c,choice):
      Analysis.comparison(a,b||a,lookup[pair[0]],lookup[pair[1]]);
    if(!hard&&!offset&&result.n){
      const left=lookup[pair[0]],right=lookup[pair[1]];
-     const matched=ens?{...a,rows:{[left]:a.rows[left],[right]:b.rows[right]}}:a;
+     const matched=ens?{...a,rows:{[left]:(contrast==='point'?b:a).rows[left],[right]:b.rows[right]}}:a;
      const fixedIds=result.byDay[result.days[0]].points.map(p=>p.i);
      for(const lead of result.days){
        result.byDay[lead].test=Verify.paired(matched,left,right,lead,fixedIds);
@@ -73,13 +75,13 @@ async function update(){
    const d=valid.includes(day)?day:valid[valid.length-1]??day;
    $('day').value=d;
    for(const o of $('day').options)o.disabled=valid.length>0&&!valid.includes(+o.value);
-   history.replaceState(null,'','?'+new URLSearchParams({mode,area,days,day:d,field,choice,omit:+$('omit').checked}));
+   history.replaceState(null,'','?'+new URLSearchParams({mode,area,days,day:d,field,choice,contrast,omit:+$('omit').checked}));
    $('stamp').textContent=area+' · '+days+' days through '+meta.period_end+' · Day '+d+' · '+(hard?'Single lead':'Fixed stations across shared leads')+' · '+unit;
    if(!hard&&!result.n){
      $('status').textContent='No shared station records for these products and scores. Try another comparison, field or region.';
      return;
    }
-   selection={area,result,d,unit,choice,metric,pair,offset,hard,ens};
+   selection={area,result,d,unit,choice,metric,pair,offset,hard,ens,both,contrast};
    $('status').hidden=true;$('results').hidden=false;
    render();
  }catch(error){
@@ -96,17 +98,20 @@ function table(titles,rows){
 }
 function render(){
  const {result:r,d,unit,choice,metric,pair,hard,offset,ens}=selection;
+ $('contrasts').hidden=!ens;
+ $('skew').hidden=offset||hard;
  if(hard)return renderDifficulty();
+ const measure=selection.contrast==='point'?' mean MAE':' CRPS';
  const row=r.byDay[d],name=meta.registry[choice]?.label;
  const [left,right]=offset?['Raw RMSE','Corrected RMSE']:pair;
  const samples=num(row.nl)+' and '+num(row.nr)+' samples';
  const value=x=>offset?fmt(x.value)+'%':signed(x.value);
- $('question').textContent=offset?'How much of '+name+'’s error is a steady offset?':ens?'When does '+left+' improve on '+right+'?':left+' vs '+right;
- $('explain').textContent=offset?'The systematic share averages each station’s squared bias divided by its mean squared error. The retrospective correction below tests a different adjustment, a 180-day offset pooled across leads.':
-   ens?'Ensemble CRPS minus single-run MAE. A point forecast’s CRPS equals its MAE. The archive reports MAE for the point forecast. A negative difference favors the ensemble.':
+ $('question').textContent=offset?'How much of '+name+'’s error is a steady offset?':ens?left+' and '+right+' · point and probability scores':left+' vs '+right;
+ $('explain').textContent=offset?'The systematic share measures historical bias² / RMSE² at each station. Future gains are unproven. The retrospective correction uses a 180-day offset pooled across leads.':
+   ens?'Compare both point forecasts by MAE. The value of probabilistic information compares ensemble CRPS with the single run’s MAE. This favors the ensemble by construction because only it can express uncertainty. A fair comparison with a probability distribution fitted to the single run is deferred to Phase 4.':
    pair[2]+'. '+metric+' difference is the first forecast minus the second. Negative values favor '+left+'.';
  summary([[offset?'Systematic share':'Difference · '+unit,value(row),samples],
-   [left+(ens?' CRPS':''),fmt(row.left)+' '+unit,num(row.nl)+' samples'],
+   [left+(ens?measure:''),fmt(row.left)+' '+unit,num(row.nl)+' samples'],
    [right+(ens?' MAE':''),fmt(row.right)+' '+unit,num(row.nr)+' samples'],
    [offset?'RMSE reduction':left+' win rate',offset?signed(row.improvement)+'%':fmt(100*row.w/r.n)+'%',samples],
    ['Matched stations',num(r.n),samples]]);
@@ -118,9 +123,23 @@ function render(){
    const t=r.byDay[k],v=t.value,size=Math.abs(v)/max*(offset?100:50);
    return `<button class="bar" data-day="${k}" aria-pressed="${d===k}" title="n=${r.n} · ${num(t.nl)} and ${num(t.nr)} samples"><span>Day ${k}</span><span class="track${offset?'':' split'}"><i style="left:${offset?0:v<0?50-size:50}%;width:${size}%;background:var(--${v>0&&!offset?'warm':'accent'})"></i></span><strong>${value(t)}</strong></button>`;
  }).join('');
- $('effect').textContent=ens?(r.first==null?'No shared lead has lower ensemble CRPS.':'First lower ensemble CRPS at Day '+r.first+'. This is the first crossing. The advantage can reverse at later leads.'):
+ if(ens){
+   $('both').innerHTML=table(['Comparison',left,right+' MAE','Difference','First wins','n'],
+     [['point','Ensemble mean MAE'],['probability','Value of probabilistic information · CRPS']].map(([key,label])=>{
+       const z=selection.both[key].byDay[d];
+       return `<tr class="${selection.contrast===key?'active':''}" title="${num(z.nl)} / ${num(z.nr)} samples"><td>${label}</td><td>${fmt(z.left)}</td><td>${fmt(z.right)}</td><td>${signed(z.value)}</td><td>${fmt(100*z.w/z.n)}%</td><td>${num(z.n)}</td></tr>`;
+     }));
+ }
+ if(!offset){
+   $('skew').classList.toggle('alert',row.split);
+   $('skew').textContent=(row.split?'The mean favors '+(row.value<0?left:right)+', while the station majority favors '+(row.value<0?right:left)+'. ':'')+
+     'Median difference '+signed(row.median)+' '+unit+'. '+left+' wins at '+num(row.w)+' stations'+
+     (row.w?' by '+fmt(row.avgWin)+' '+unit+' on average':'')+' and loses at '+num(row.lost)+
+     (row.lost?' by '+fmt(row.avgLoss)+' '+unit+' on average':'')+'. '+num(row.ties)+(row.ties===1?' tie.':' ties.');
+ }
+ $('effect').textContent=
    offset?'A negative reduction means the retrospective adjustment increased RMSE.':
-   num(row.w)+' wins and '+num(row.ties)+' ties across '+num(r.n)+' stations. Ties stay in the denominator.';
+   'Ties stay in the win-rate denominator.';
  if(row.test){
    const p=row.test;
    $('effect').textContent+=' '+(p.direction===0?'Too close to call':(p.direction<0?left:right)+' has a consistent advantage')+
@@ -129,8 +148,8 @@ function render(){
  $('mapTitle').textContent=(offset?'Systematic share':'Station difference · '+unit)+' · Day '+d;
  drawMap(row.points);
  $('detailTitle').textContent='Shared lead days · '+num(r.n)+' stations';
- $('detail').innerHTML=table(['Day',left+(ens?' CRPS':''),right+(ens?' MAE':''),offset?'Share':'Difference',offset?'RMSE reduction':'Win rate','Samples A / B'],
-   r.days.map(k=>{const t=r.byDay[k];return `<tr class="${d===k?'active':''}"><td>${k}</td><td>${fmt(t.left)}</td><td>${fmt(t.right)}</td><td>${value(t)}</td><td>${offset?signed(t.improvement):fmt(100*t.w/t.n)}%</td><td>${num(t.nl)} / ${num(t.nr)}</td></tr>`}));
+ $('detail').innerHTML=table(['Day',left+(ens?measure:''),right+(ens?' MAE':''),offset?'Share':'Difference',offset?'RMSE reduction':'Win rate','Samples A / B'],
+   r.days.map(k=>{const t=r.byDay[k];return `<tr class="${d===k?'active':''}"><td>${k}</td><td>${fmt(t.left)}</td><td>${fmt(t.right)}</td><td>${value(t)}${t.split?'<small>Mean and majority differ</small>':''}</td><td>${offset?signed(t.improvement):fmt(100*t.w/t.n)}%</td><td>${num(t.nl)} / ${num(t.nr)}</td></tr>`}));
  $('caveat').textContent=offset?'Raw, bias and corrected scores use the same stations at every plotted lead. The offset may include scored observations. This is a retrospective diagnostic. Improvement on future forecasts remains unknown.':
    'Paired stations can have different forecast cycles and valid times. These are descriptive comparisons. Product changes can also involve resolution, training data or initialization.';
 }
@@ -153,7 +172,7 @@ function renderDifficulty(){
     }))+'</div>':'No eligible forecasts with a common station set.';
  $('effect').textContent='With all stations n='+num(r.before[0]?.n||0)+'. Excluding flags n='+num(r.after[0]?.n||0)+'. '+(r.after.length?r.after.filter(x=>x.rank!==r.before.find(y=>y.id===x.id).rank).length+' forecasts change rank.':'');
  $('detailTitle').textContent='Station diagnostics · '+metric+' · '+unit;
- $('caveat').textContent='A shared failure can reflect unusual weather, observation quality or differences between the site and the grid. The diagnostic cannot identify the cause. Spread is the range of station errors across models. At least three eligible products with positive medians are required.';
+ $('caveat').textContent='Flags are candidates for investigation. A shared failure can reflect unusual weather, observation quality or differences between the site and the grid. The diagnostic cannot identify the cause. Spread is the range of station errors across models. At least three eligible products with positive medians are required.';
  renderStations();
 }
 function renderStations(){
@@ -217,9 +236,10 @@ async function start(){
  $('day').innerHTML=opts(meta.leads.map(d=>[d,'Day '+d]),q.get('day')||1);
  if(['temp','mae','rain'].includes(q.get('field')))$('field').value=q.get('field');
  $('omit').checked=q.get('omit')==='1';
+ if(q.get('contrast')==='probability')$('contrast').value='probability';
  configure(q.get('choice'));
  document.querySelector('nav').onclick=e=>{if(e.target.dataset.mode){mode=e.target.dataset.mode;configure();update()}};
- $('controls').onchange=update;$('omit').onchange=()=>{const url=new URL(location.href);url.searchParams.set('omit',+$('omit').checked);history.replaceState(null,'',url);renderDifficulty()};$('search').oninput=renderStations;
+ $('controls').onchange=update;$('contrast').onchange=update;$('omit').onchange=()=>{const url=new URL(location.href);url.searchParams.set('omit',+$('omit').checked);history.replaceState(null,'',url);renderDifficulty()};$('search').oninput=renderStations;
  $('plot').onclick=e=>{const b=e.target.closest('button');if(b){$('day').value=b.dataset.day;update()}};
  await update();
 }

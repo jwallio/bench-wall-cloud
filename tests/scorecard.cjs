@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const root = process.argv[2] || '.cache/phase3-final';
+const root = process.argv[2] || '.cache/phase3-revised';
 const code = fs.readFileSync('site/app.js', 'utf8');
 const dom = new Map();
 const element = id => {
@@ -33,6 +33,9 @@ const checks = `
  assert.equal(domain(scope(),g,1),'CONUS');
  assert(domain(scope(),g,5).includes('AK'));
  assert.equal(coverage(scope(),g,1).n,2397);
+ assert.equal(fixed.n,2211);
+ assert(!fixed.rows['ECCC HRDPS']);
+ assert.equal(Verify.horizon(fixed.rows[g],fixed.rows.Climatology).d,4);
  assert.equal(fmt(1.234),'1.23');
  assert(!models(scope()).some(m=>m.id.includes('WeatherNext 3')));
  const us=paired(scope(),g,p,1), rev=paired(scope(),p,g,1);

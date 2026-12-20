@@ -38,16 +38,16 @@ GitHub Actions (daily, ~3 min)                       Cloudflare
 ## Local verification
 
 Run `python -m unittest discover -s tests -v` and `node --check site/app.js`. Run
-`node tests/scorecard.cjs .cache/phase3-final` against the pinned schema 4 build. The snapshot checks need
+`node tests/scorecard.cjs .cache/phase3-revised` against the pinned schema 4 build. The snapshot checks need
 the untracked inputs and outputs described in [Phase 1 verification](docs/phase1-verification.md).
 Keep `.cache/verified` frozen at Phase 1. For the same inputs, set `BENCH_OFFLINE=1` and run
-`python pipeline/bench.py all --cache .cache/inputs --out .cache/phase3-final`. The [coverage and horizon audit](docs/phase1-audit.md)
+`python pipeline/bench.py all --cache .cache/inputs --out .cache/phase3-revised`. The [coverage and horizon audit](docs/phase1-audit.md)
 describes the earlier combined station set. The current rankings match stations within each forecast class.
 
 Use `node tests/verification.cjs` and `node tests/analysis.cjs` for the calculation tests. Run
 `node scripts/replay_leads.cjs` and `node scripts/audit_experiments.cjs` to regenerate the
 [lead replay](docs/lead-audit.md) and [experiment checks](docs/experiments-audit.md). The replay
-also needs the frozen schema 3 data in `.cache/phase2`. Station arrays for a selected score
+also needs the frozen builds in `.cache/phase2` and `.cache/phase3-final`. Station arrays for a selected score
 and window load on demand from `lead/`. Both views reject mismatched versions or input digests.
 
 The daily build uses the checked-in station lookup. To regenerate it, place the NOAA ZIP at

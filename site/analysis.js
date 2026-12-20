@@ -27,21 +27,31 @@ const Analysis=(()=>{
    const ids=days.length?indices.filter(i=>days.every(d=>rows.every(r=>r.valid(i,d))&&test(i,d))):[];
    return {days,ids};
  }
- function comparison(a,b,left,right){
+ function comparison(a,b,left,right,extra=[]){
    const x=a.rows[left],y=b.rows[right];
-   const {days,ids}=fixed(a.indices,a.leads,[x,y]);
+   const {days,ids}=fixed(a.indices,a.leads,[x,y,...extra]);
    const byDay={};
    if(ids.length)for(const d of days){
-     let l=0,r=0,w=0,ties=0,nl=0,nr=0;
+     let l=0,r=0,w=0,ties=0,nl=0,nr=0,gains=0,losses=0;
      const points=ids.map(i=>{
        const u=x.tick(i,d),v=y.tick(i,d);
+       gains+=Math.max(v-u,0);losses+=Math.max(u-v,0);
        l+=u;r+=v;w+=Number(u<v);ties+=Number(u===v);nl+=x.count(i,d);nr+=y.count(i,d);
        return {i,value:(u-v)/a.scale,left:u/a.scale,right:v/b.scale,samples:x.count(i,d),other:y.count(i,d)};
      });
      const n=ids.length;
-     byDay[d]={n,left:l/n/a.scale,right:r/n/b.scale,value:(l-r)/n/a.scale,w,ties,nl,nr,points};
+     const lost=n-w-ties;
+     const split=(l<r&&2*lost>n)||(l>r&&2*w>n);
+     byDay[d]={n,left:l/n/a.scale,right:r/n/b.scale,value:(l-r)/n/a.scale,w,ties,nl,nr,points,
+       split,lost,median:median(points.map(p=>p.value)),
+       avgWin:w?gains/w/a.scale:null,avgLoss:lost?losses/lost/a.scale:null};
    }
-   return {days,byDay,n:ids.length,first:days.find(d=>byDay[d]?.value<0)};
+   return {days,byDay,n:ids.length};
+ }
+ function ensemble(crps,mae,left,right){
+   // Require all three products on the same station × lead support.
+   return {point:comparison(mae,mae,left,right,[crps.rows[left]]),
+     probability:comparison(crps,mae,left,right,[mae.rows[left]])};
  }
  function offsets(raw,bias,corrected,name){
    const x=raw.rows[name],y=bias.rows[name],z=corrected.rows[name];
@@ -86,6 +96,6 @@ const Analysis=(()=>{
    }
    return {points,consensus,flags,before:ranks(shared),after:ranks(shared.filter(i=>!flags.has(i)))};
  }
- return {pairs,siblings,comparison,offsets,diagnostics,fixed};
+ return {pairs,siblings,comparison,ensemble,offsets,diagnostics,fixed};
 })();
 if(typeof module!=='undefined')module.exports=Analysis;

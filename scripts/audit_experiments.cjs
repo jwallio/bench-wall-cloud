@@ -1,6 +1,6 @@
 const fs=require('node:fs'),z=require('node:zlib'),assert=require('node:assert/strict');
 const V=require('../site/verification.js'),A=require('../site/analysis.js');
-const root=process.argv[2]||'.cache/phase3-final';
+const root=process.argv[2]||'.cache/phase3-revised';
 function read(path){
  const buf=fs.readFileSync(root+'/'+path);
  return JSON.parse(path.endsWith('.bin')?z.gunzipSync(buf):buf);
@@ -32,18 +32,20 @@ for(const region of ['US','NC']){
      console.log('- '+m.stations[p.i].id+' · '+p.value.toFixed(2)+'× · range '+p.spread.toFixed(2)+' °C · '+(p.flagged?'flagged':'retained'));
    }
  }
- console.log('\n### Paired RMSE at Day 1\n\n| First | Second | n | First − second | First wins |\n|---|---|---:|---:|---:|');
+ console.log('\n### Paired RMSE at Day 1\n\n| First | Second | n | First − second | First wins | Median Δ | Mean win / loss margin | Majority reversal |\n|---|---|---:|---:|---:|---:|---:|---|');
  for(const [x,y] of A.pairs){
    const r=A.comparison(raw,raw,name[x],name[y]),p=r.byDay[1];
    assert(r.n>0&&p.w+p.ties<=r.n);
    assert(r.days.every(d=>r.byDay[d].points.every((pt,j)=>pt.i===p.points[j].i)));
-   console.log('| '+[x,y,r.n,p.value.toFixed(2).replace('-0.00','0.00'),(100*p.w/r.n).toFixed(2)+'%'].join(' | ')+' |');
+   console.log('| '+[x,y,r.n,p.value.toFixed(2).replace('-0.00','0.00'),(100*p.w/r.n).toFixed(2)+'%',p.median.toFixed(2),[p.avgWin,p.avgLoss].map(v=>v?.toFixed(2)??'—').join(' / '),p.split?'Yes':'No'].join(' | ')+' |');
  }
- console.log('\n### Ensemble CRPS minus sibling MAE\n\n| Pair | n | Day 0 | Day 1 | First lower CRPS |\n|---|---:|---:|---:|---:|');
+ console.log('\n### Day 1 ensemble comparisons on identical stations\n\nThe CRPS contrast measures the value of probabilistic information against a point forecast. It favors the ensemble by construction.\n\n| Pair | n | Mean MAE | Single MAE | Δ MAE | CRPS | CRPS − single MAE |\n|---|---:|---:|---:|---:|---:|---:|');
  for(const [x,y] of A.siblings){
    assert(!crps.rows[name[y]]);
-   const r=A.comparison(crps,mae,name[x],name[y]);
-   console.log('| '+[x+' vs '+y,r.n,r.byDay[0].value.toFixed(2),r.byDay[1].value.toFixed(2),r.first??'none'].join(' | ')+' |');
+   const {point,probability}=A.ensemble(crps,mae,name[x],name[y]);
+   const r=point.byDay[1],s=probability.byDay[1];
+   assert.deepEqual(r.points.map(p=>p.i),s.points.map(p=>p.i));
+   console.log('| '+[x+' vs '+y,r.n,...[r.left,r.right,r.value,s.left,s.value].map(v=>v.toFixed(2))].join(' | ')+' |');
  }
  if(region==='US')console.log('');
 }

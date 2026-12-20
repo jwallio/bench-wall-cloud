@@ -15,7 +15,7 @@ const isChance=()=>['ETS','HSS'].includes(S.m);
 const modelLabel=m=>m.id==='Climatology'&&isChance()?'Chance reference':m.s;
 let MS=[], MSI={};
 function configureModels(meta) {
-  if (meta.schema!==4 || meta.lead_version!==1) throw Error('Update the score files to version 4');
+  if (meta.schema!==4 || meta.lead_version!==1 || !meta.t975_micro) throw Error('Update the score files to version 4');
   const styles=['--c1','--c5','--c4','--c3','--c7','--c8','--c2','--c6'];
   const current=meta.order.filter(id=>{
     const item=meta.registry[id];
@@ -235,7 +235,7 @@ function shade(direction){
  return direction===0?['var(--mid)',null]:[direction<0?'#cce3fd':'#fcd3d3','#111'];
 }
 const swatch=m=>`<svg width="22" height="10" aria-hidden="true"><line x1="1" x2="21" y1="5" y2="5" stroke="var(${m.c})" stroke-width="3" stroke-dasharray="${m.d}" stroke-linecap="${m.d?'butt':'round'}"/></svg>`;
-function renderScores(){const sc=scope(),ms=models(sc),ref=ms.find(m=>m.id===S.ref)||ms[0];
+function renderScores(){const sc=scope(),ms=models(sc).filter(m=>fixed.rows[m.id]),ref=ms.find(m=>m.id===S.ref)||ms[0];
  if(ref)S.ref=ref.id;
  $('#ref').innerHTML=ms.map(m=>`<option value="${esc(m.id)}"${ref&&m.id===ref.id?' selected':''}>${esc(modelLabel(m))}</option>`).join('');
  const su=sc.kind!=='station'&&support(sc),unitW='stations';
@@ -273,9 +273,11 @@ function renderScores(){const sc=scope(),ms=models(sc),ref=ms.find(m=>m.id===S.r
    su?'Blue indicates a consistent advantage. Grey is inconclusive. Red indicates a consistent disadvantage.':'Blue indicates lower loss. Grey marks ties. Red indicates higher loss.';
  $('#leg1').innerHTML=ms.map(m=>`<span>${swatch(m)}${esc(modelLabel(m))}</span>`).join('');
  $('#ltitle').textContent=`${MET[S.m].l} by lead day · n=${num(fixed.n)}`;
- $('#cohort').textContent=fixed.n?'One set across all available days for the models shown'+(skillable()?' and climatology':'')+'. Hiding a regional model can expand coverage. Single-day rankings use their own set.':'No common stations. Hide a model or change the window.';
+ const excluded=fixed.excluded.map(id=>META.registry[id].label);
+ $('#cohort').textContent=(fixed.n?'Fixed stations across all leads. Products need 90% coverage at every available lead.':'No shared stations for this selection.')+
+   (excluded.length?' Partial coverage excluded from curves · '+excluded.join(', ')+'. See paired experiments for regional comparisons.':'');
  const c=MET[S.m],relv=S.lmode==='rel'&&ref;
- if(S.lmode==='skill'){const cl=series(sc.obj,'Climatology');$('#lnote').textContent=!skillable()?`${MET[S.m].l} is ${S.m==='Bias'||S.m==='FrequencyBias'?'a bias, not an error':'already a skill score (0 = no better than chance)'}, so a skill-vs-climatology view doesn't apply. Switch to RMSE, MAE or CRPS.`:!cl?'No climatology scores for this view.':`Skill vs climatology: 1 − ${/RMSE/.test(S.m)?'MSE ÷ climatology MSE':MET[S.m].l+' ÷ climatology '+MET[S.m].l}, as a percent. 0% is no better than forecasting the normal; 100% is perfect. Click a point to jump to that lead day.`;
+ if(S.lmode==='skill'){const cl=fixed.rows.Climatology;$('#lnote').textContent=!skillable()?`${MET[S.m].l} is ${S.m==='Bias'||S.m==='FrequencyBias'?'a bias, not an error':'already a skill score (0 = no better than chance)'}, so a skill-vs-climatology view doesn't apply. Switch to RMSE, MAE or CRPS.`:!cl?'No climatology scores for this view.':`Skill vs climatology: 1 − ${/RMSE/.test(S.m)?'MSE ÷ climatology MSE':MET[S.m].l+' ÷ climatology '+MET[S.m].l}, as a percent. 0% is no better than forecasting the normal; 100% is perfect. Click a point to jump to that lead day.`;
   lineChart($('#leadfig'),{x:L.map(d=>'Day '+d),series:skillable()&&cl?ms.filter(m=>m.id!=='Climatology').map(m=>({name:modelLabel(m),id:m.id,c:m.c,d:m.d,vals:skillSeries(sc.obj,m.id)})):[],cur:S.lead,pick:i=>setLead(i),ref:0,lo0:false,fmt:v=>Number.isFinite(v)?v.toFixed(2)+'%':'—',asc:0,desc:1});return}
  $('#lnote').textContent=relv?`Difference in ${MET[S.m].l}${unit()} loss from ${modelLabel(ref)} at each lead day. Below 0 is better, above 0 is worse. Click a point to jump to that lead day.`:'Click a point to jump to that lead day.';
  lineChart($('#leadfig'),relv?{x:L.map(d=>'Day '+d),series:ms.map(m=>({name:modelLabel(m),id:m.id,c:m.c,d:m.d,vals:fixedSeries(m.id).map((v,i)=>difference(v,rv[i]))})),cur:S.lead,pick:i=>setLead(i),ref:0,lo0:false,fmt:v=>Number.isFinite(v)?(v>0?'+':'')+v.toFixed(2):'—',asc:1}
@@ -494,7 +496,7 @@ function writeURL(){try{const q=new URLSearchParams();q.set('d',S.region);q.set(
  if(S.units!=='si')q.set('u',S.units);if(S.mapModel!=='NOAA GFS')q.set('mm',S.mapModel);if(S.ref!=='NOAA GFS')q.set('ref',S.ref);if(S.group!=='all')q.set('g',S.group);if(S.station)q.set('st',S.station);
  const u='?'+q.toString();if(location.search!==u)history.replaceState(null,'',u)}catch(e){}}
 function scorecardCSV(){
- const sc=scope(),ms=models(sc),ref=ms.find(m=>m.id===S.ref)||ms[0];
+ const sc=scope(),ms=models(sc).filter(m=>fixed.rows[m.id]),ref=ms.find(m=>m.id===S.ref)||ms[0];
  const rows=[['model',...L.map(d=>'day '+d)]];
  for(const m of ms){
    rows.push([modelLabel(m),...fixedSeries(m.id).map(v=>Number.isFinite(v)?v.toFixed(2):'')]);
