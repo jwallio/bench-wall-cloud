@@ -104,7 +104,7 @@ body :is(.note,td small,#hz small,.map .rlab,.legend,.chip,.ctl,.lrow,.gauge){fo
 .overview .eyebrow{font-size:13px;letter-spacing:.035em;text-transform:uppercase;font-weight:650;color:var(--wc-link);margin-bottom:10px}
 .overview article>a{display:inline-block;font-weight:600;margin-top:16px}
 .tileGrid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:2px;max-width:360px;margin:18px auto}
-#highlights .tileGrid button{width:100%;aspect-ratio:1;min-height:0;padding:0;border:0;border-radius:4px;background:var(--wc-raised);color:var(--wc-primary);box-shadow:inset 0 -5px var(--tile);font:650 12px/1 Archivo,system-ui,sans-serif;padding-bottom:4px}
+#highlights .tileGrid button{width:100%;aspect-ratio:1;min-height:0;padding:0;border:0;border-radius:4px;background:var(--tile);color:var(--wc-primary);font:700 12px/1 Archivo,system-ui,sans-serif}
 #highlights .tileGrid button:hover{outline:2px solid var(--wc-focus)}
 .legendKeys{font-size:13px;margin:8px 0 14px}
 .legendKeys i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}
@@ -145,3 +145,65 @@ body :is(.note,td small,#hz small,.map .rlab,.legend,.chip,.ctl,.lrow,.gauge){fo
  .matrix th:first-child{white-space:normal;min-width:88px}
  .scoreRow .model{font-size:15px;overflow-wrap:anywhere}
 }
+#desk{padding-top:8px}
+.overview .duo:first-child{align-items:stretch}
+.deepLink{display:flex;align-items:center;justify-content:center;gap:18px;padding:18px;border-radius:14px;background:var(--wc-surface);color:var(--wc-secondary)}
+#digDeeper{display:inline-flex;align-items:center;justify-content:center;gap:20px;background:var(--wc-selected);color:var(--wc-on-selected);padding:11px 20px;border-radius:9px;text-decoration:none;font-weight:680;white-space:nowrap}
+#digDeeper:hover{box-shadow:inset 0 0 0 2px var(--wc-link)}
+#digDeeper span{font-size:21px;line-height:1}
+#aboutBoard{margin-top:-8px;text-align:center}
+[data-page=explore] #desk{padding-bottom:0}
+[data-page=explore] #desk .mast{border-bottom:0;margin-bottom:0;padding-bottom:0}
+[data-page=explore] #desk h1{font-size:clamp(25px,2.4vw,36px);max-width:none}
+#views{display:flex;gap:8px;border-bottom:1px solid var(--wc-divider);padding-block:6px 16px}
+#views button{font-size:16px;padding-inline:20px;background:var(--wc-surface);color:var(--wc-primary)}
+#views button[aria-selected=true]{background:var(--wc-selected);color:var(--wc-on-selected);box-shadow:inset 0 0 0 1px var(--wc-interactive);font-weight:700}
+.exploreTools,#dayTools{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.exploreTools{padding-block:15px 0}
+.exploreTools #share{margin-left:auto}
+#dayTools b{font-size:15px}
+[role=tabpanel] .band{padding-block:24px}
+[role=tabpanel] .deep{grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr))}
+[role=tabpanel] .note{margin:6px 0 12px}
+[role=tabpanel] #mapmodel{width:100%}
+[role=tabpanel] h2{font-size:21px}
+[role=tabpanel] .seg button{font-size:14px}
+[role=tabpanel] .seg,#dayTools .seg{background:var(--wc-surface)}
+[role=tabpanel] .seg button[aria-pressed=true],#dayTools .seg button[aria-pressed=true]{background:var(--wc-selected);color:var(--wc-on-selected);font-weight:700}
+[role=tabpanel] .seg button:hover,#dayTools button:hover{box-shadow:inset 0 0 0 1px var(--wc-interactive)}
+#panel-map .mapgrid>div+div{border:1px solid var(--wc-divider);background:var(--wc-surface);border-radius:14px;padding:18px}
+#panel-map .mapgrid>div+div .ctl{margin-top:0!important}
+#panel-map #focus{margin-bottom:0}
+.about{padding-block:16px 30px;border-top:1px solid var(--wc-divider)}
+#tbl button{cursor:pointer;border:none;background:none;font-size:inherit;padding:4px 0;color:var(--wc-link);text-align:left}
+#tbl th{background:var(--wc-page)}
+#tbl :is(th,td):first-child{position:sticky;left:0;background:var(--wc-page)}
+#tbl tr[aria-current=true] td{background:var(--wc-row)}
+@media(max-width:760px){
+ .deepLink{flex-direction:column;text-align:center;gap:10px;font-size:14px;padding:16px}
+ #digDeeper{width:100%;font-size:16px}
+ #views{display:grid;grid-template-columns:.7fr 1.2fr 1fr 1.35fr;gap:4px}
+ #views button{padding:8px 2px;font-size:clamp(12px,3.5vw,15px)}
+ #dayTools{width:100%;gap:5px}
+ #dayTools .seg{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));width:100%}
+ #dayTools .seg button{min-width:0;padding:0;min-height:38px}
+ .exploreTools{gap:8px}
+ [role=tabpanel] .band{padding-block:18px}
+ #tbl :is(th,td):first-child{max-width:135px;white-space:normal}
+ #lmode button{font-size:13px;padding-inline:6px;min-height:38px}
+}
+/* Keep ten lead columns visible beside the plot on wide screens. */
+@media(min-width:1160px){
+ #panel-scorecard .two{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}
+ #sc td.v{min-width:52px}
+ #sc th,#sc td{padding-inline:5px}
+}
+@media(min-width:1001px) and (max-width:1159px){
+ #panel-scorecard .two{grid-template-columns:minmax(0,1fr)}
+}
+#tbl td:not(:first-child){font-variant-numeric:tabular-nums}
+#panel-stations .scroll{max-height:65vh}
+#panel-stations thead th{position:sticky;top:0;z-index:2}
+#panel-stations thead th:first-child{z-index:3}
+#benchNav a:not([aria-current]){color:var(--wc-secondary)}
+#benchNav a:hover{color:var(--wc-link)}

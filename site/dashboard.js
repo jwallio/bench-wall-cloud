@@ -10,7 +10,7 @@ const Dashboard=(()=>{
  const chance=()=>['ETS','HSS'].includes(state.m);
  const sample=x=>num(x.n)+' airports · '+num(x.samples)+' samples';
  const temp='temperature_2m',rain='precipitation_surface';
- let state,registry,palette={},data,set,ranked,open=false,hidden=new Set(),persistence=false,scope,metric,prevClass;
+ let state,registry,palette={},data,set,ranked,scope,metric;
  const factor=(v,m)=>state.units!=='us'||['ETS','HSS','FrequencyBias','FSS'].includes(m)?1:v===temp?1.8:1/25.4;
  const unit=(v,m)=>['ETS','HSS','FrequencyBias','FSS'].includes(m)?'':v===temp?(state.units==='us'?'°F':'°C'):(state.units==='us'?'in/day':'mm/day');
  const fmt=(x,v=state.v,m=state.m)=>fixed(x*factor(v,m),['ETS','HSS','FSS'].includes(m)?3:2);
@@ -21,7 +21,6 @@ const Dashboard=(()=>{
  const selected=id=>state.shown.has(id)&&!registry[id].reference;
  function render(ctx){
    state=ctx;registry=ctx.meta.registry;scope=ctx.scope;metric=ctx.metrics[ctx.m];data=ctx.ds;
-   if(prevClass!==ctx.tier){prevClass=ctx.tier;hidden.clear();persistence=false;open=false}
    const counts={raw:0,ensemble:0,station:0};
    for(const id of ctx.meta.order)if(!registry[id].reference)palette[id]=[1,5,4,3,7,8,2,6][counts[registry[id].tier]++%8];
    set=B.match(data,{footprint:ctx.footprint,reference:!chance()&&ctx.m!=='FrequencyBias'});
@@ -70,7 +69,7 @@ const Dashboard=(()=>{
        for(const id of ['highlights','scores','insights'])$(id).textContent='Additional scores unavailable. Reload to retry.';
      });
    }
-   $('aboutBoard').innerHTML=`Ranked forecasts share ${num(set.n)} airports across classes and leads. The scorecard below uses its own sample-count screen. Airport matches can cover different observation times. <a href="methodology/#matching">How the comparison works</a>`;
+   $('aboutBoard').innerHTML=`Ranked forecasts share ${num(set.n)} airports across classes and leads. Explore also screens out unusually sparse samples. <a href="methodology/#matching">How the comparison works</a> · <a data-explore="scorecard" href="/explore/?tab=scorecard">Full scorecard →</a>`;
  }
  function bars(rows,ref,v,m,tags=false){
    const ratio=m==='FrequencyBias',centered=m==='Bias'||ratio;
@@ -95,6 +94,7 @@ const Dashboard=(()=>{
  }
  function board(){
    const {lead:d,v,m}=state;
+   const {open}=state.plot;
    const ref=current('Climatology'),pers=state.shown.has('Persistence')&&current('Persistence');
    const partial=set.excluded.filter(selected).map(id=>{
      const other=ranked[0]?.id;
@@ -156,6 +156,7 @@ const Dashboard=(()=>{
    dismissLead=dismiss;
  }
  function plot(){
+   const {hidden,persistence}=state.plot;
    const ids=set.eligible.filter(selected),active=ids.filter(id=>!hidden.has(id));
    const has=id=>state.shown.has(id)&&set.rows[id]?.some(Boolean);
    const list=[...active,...(has('Persistence')&&persistence?['Persistence']:[]),...(has('Climatology')?['Climatology']:[])];
@@ -225,7 +226,7 @@ const Dashboard=(()=>{
        return `<button data-state="${abbr.toLowerCase()}" aria-label="${esc(desc)}" title="${esc(desc)}" style="--tile:${id?color(id):'var(--wc-divider)'}">${abbr}</button>`;
      }).join('')}</div>
      <div class="legendKeys">${winners.map(([id,n])=>`<span><i style="background:${color(id)}"></i>${esc(name(id))} ${n}</span>`).join('')}</div>
-     <p class="fine">Best measured score within each state. Select a tile to see its ranking. Grey marks ties or limited coverage.</p></article>`;
+     <p class="fine">Best measured score within each state. Select a tile to see its ranking. Grey marks ties or limited coverage.</p><a data-explore="map" href="/explore/?tab=map">Explore station map →</a></article>`;
  }
  const idFor=label=>state.meta.order.find(id=>registry[id].label===label);
  const dayText=(d,last)=>d<0?'none':'Day '+d+(d===last?'+':'');
@@ -240,7 +241,8 @@ const Dashboard=(()=>{
     ${spans.map(r=>`<div class="rangeItem"><b>${esc(name(r.id))}</b>
      <small>Strong to ${dayText(r.strong,r.last)} · Beats normal to ${dayText(r.useful,r.last)}</small>
      <span class="steps" aria-hidden="true">${raw.leads.map(d=>`<i style="--paint:${color(r.id)}" class="${d<=r.strong?'strong':d<=r.useful?'useful':''}"></i>`).join('')}</span></div>`).join('')}
-    <p class="fine">${num(cohort.n)} airports. Filled blocks show at least 50% MSE skill. Outlined blocks still beat the seasonal normal. A + marks the end of a run.</p></article>`;
+    <p class="fine">${num(cohort.n)} airports. Filled blocks show at least 50% MSE skill. Outlined blocks still beat the seasonal normal. A + marks the end of a run.</p>
+    <a data-explore="skill" href="/explore/?tab=scorecard">Compare skill by lead →</a></article>`;
  }
  function correctionCard(offsets){
    const results=Object.entries(offsets).filter(([id,r])=>id!=='ECCC HRDPS'&&selected(id)&&r.byDay[state.lead])
@@ -372,7 +374,17 @@ const Dashboard=(()=>{
    const offsets={};
    for(const id of B.products(r))if(c)offsets[id]=Analysis.offsets(r,b,c,id);
    $('highlights').innerHTML=tiles(ctx)+rangeCard(cache[temp+'RMSE'])+correctionCard(offsets);
-   chooser(cache);experiments(r,offsets);
+   // Choose ink against the actual theme-adjusted model colour.
+   const inks=new Map();
+   for(const tile of $('highlights').querySelectorAll('[data-state]')){
+     const bg=getComputedStyle(tile).backgroundColor;
+     if(!inks.has(bg)){
+       const rgb=bg.match(/[\d.]+/g).slice(0,3).map(v=>Number(v)*(bg.startsWith('color(srgb')?255:1));
+       inks.set(bg,ctx.contrastInk(rgb));
+     }
+     tile.style.color=inks.get(bg);
+   }
+   chooser(cache);experiments(r,offsets);ctx.sync();
    if(focusTarget){
      $('scores').querySelector(focusTarget)?.focus({preventScroll:true});focusTarget=null;
    }
@@ -416,15 +428,16 @@ const Dashboard=(()=>{
      dismissLead?.();
    });
    document.addEventListener('keydown',e=>{if(e.key==='Escape')dismissLead?.()});
-   $('board').onclick=e=>{if(e.target.closest('.more')){open=!open;board();$('board').querySelector('.more')?.focus({preventScroll:true})}};
-   $('plotAll').onclick=()=>{hidden.clear();plot()};
-   $('plotClear').onclick=()=>{hidden=new Set(set.eligible);persistence=false;plot()};
+   $('board').onclick=e=>{if(e.target.closest('.more')){state.plot.open=!state.plot.open;state.sync();board();$('board').querySelector('.more')?.focus({preventScroll:true})}};
+   $('plotAll').onclick=()=>{state.plot.hidden.clear();state.sync();plot()};
+   $('plotClear').onclick=()=>{state.plot.hidden=new Set(set.eligible);state.plot.persistence=false;state.sync();plot()};
    $('traces').onclick=e=>{
      const b=e.target.closest('[data-trace]');if(!b)return;
      const id=b.dataset.trace;
-     if(id==='Persistence')persistence=!persistence;
+     const {hidden}=state.plot;
+     if(id==='Persistence')state.plot.persistence=!state.plot.persistence;
      else if(hidden.has(id))hidden.delete(id);else hidden.add(id);
-     plot();Array.from($('traces').querySelectorAll('button')).find(x=>x.dataset.trace===id)?.focus({preventScroll:true});
+     state.sync();plot();Array.from($('traces').querySelectorAll('button')).find(x=>x.dataset.trace===id)?.focus({preventScroll:true});
    };
    new ResizeObserver(()=>{if(state&&$('trend').clientWidth)plot()}).observe($('trend'));
  }

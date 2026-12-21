@@ -269,7 +269,7 @@ async function start(){
  if(!meta.recent_windows)$('fit').querySelector('[value="RMSE_recent"]').remove();
  if([...$('fit').options].some(o=>o.value===q.get('fit')))$('fit').value=q.get('fit');
  configure(q.get('choice'));
- document.querySelector('nav').onclick=e=>{if(e.target.dataset.mode){mode=e.target.dataset.mode;configure();update()}};
+ document.querySelector('nav[aria-label="Analysis"]').onclick=e=>{if(e.target.dataset.mode){mode=e.target.dataset.mode;configure();update()}};
  $('controls').onchange=e=>{
    if(mode==='ensemble'&&e.target===$('field'))$('contrast').value=$('field').value==='temp'?'rmse':'point';
    update();

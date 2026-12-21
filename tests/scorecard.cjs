@@ -13,7 +13,7 @@ const element = id => {
 const context = {
   BenchData:require("../site/bench-data.js"), Response, DecompressionStream, assert, console,Verify:require('../site/verification.js'),
   fetch: async url => new Response(fs.readFileSync(root+'/'+url.replace(/^data\//,''))),
-  innerWidth:1200,innerHeight:900,
+  URLSearchParams,location:{search:'',hash:''},innerWidth:1200,innerHeight:900,
   document:{addEventListener(){},getElementById:id=>element("#"+id),querySelector:element,createElement:element,body:{appendChild(){}}},
   ResizeObserver:class{observe(){}},
 };
@@ -135,7 +135,19 @@ const checks = `
  assert.equal(new Set(shades).size,shades.length);
  assert.deepEqual(winShade(1,2),winShade(50,100));
  for(const [pct,rgb] of WIN_STOPS)assert.equal(winShade(pct,100)[0],'rgb('+rgb+')');
- console.log('Passed: US, state, terrain, station, coverage, paired scorecard, skill, CSV and win rates');
+ // Both entry pages must be able to restore the same query, including
+ // hidden models (ranking) and muted series (chart only) independently.
+ location.search='?d=nc&tier=raw&v=t&m=MAE&w=30&l=3&u=si&g=pied&st=RDU&tab=scorecard&line=rel&cells=win&caseMode=diff&sort=name&desc=1&expand=1&persist=1';
+ const params=new URLSearchParams(location.search);
+ params.set('mm','ECMWF AIFS Single');params.set('ref','ECMWF AIFS Single');
+ params.append('hide','NOAA HRRR');params.append('hide','Persistence');params.append('mute',g);
+ location.search='?'+params;
+ readURL();configureModels(META);S.station=S._st;
+ assert.deepEqual([...viewParams()].sort(),[...params].sort());
+ assert(S.shown.has(g)&&S.plot.hidden.has(g));
+ assert(!S.shown.has('NOAA HRRR')&&!S.shown.has('Persistence'));
+ assert.equal(S.tab,'scorecard');
+ console.log('Passed: shared selection URL, US, state, terrain, station, coverage, paired scorecard, skill, CSV and win rates');
 })()
 }`;
 vm.runInNewContext(code.slice(0,code.indexOf('let raf=0;'))+checks, context)

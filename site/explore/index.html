@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Explore · Model Verification Bench · wall.cloud</title>
+<meta name="description" content="Daily scorecard of weather models (GFS, HRRR, RRFS, ECMWF IFS and AIFS, WeatherNext 2 and more) against airport observations, with climatology baselines, station maps and storm case studies.">
+<meta property="og:title" content="Model Verification Bench">
+<meta property="og:description" content="How well do weather models really do? Daily scores at 2,600+ U.S. stations, with climatology and persistence baselines.">
+<meta property="og:type" content="website"><meta property="og:url" content="https://bench.wall.cloud/explore/"><meta property="og:image" content="https://bench.wall.cloud/og.png">
+<meta name="twitter:card" content="summary_large_image"><link rel="canonical" href="https://bench.wall.cloud/explore/">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><meta name="theme-color" content="#0e1a27">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/bench.css"><link rel="stylesheet" href="/theme.css"><script src="/theme.js"></script>
+<link rel="stylesheet" href="/dashboard.css">
+</head><body data-page="explore">
+<header class="band" id="desk">
+ <nav id="benchNav" aria-label="Bench pages"></nav>
+ <div class="mast"><div><strong>Model Verification Bench</strong><p id="subtitle"></p></div>
+ <button id="viewbtn" aria-haspopup="dialog" aria-controls="drawer">Change view</button></div>
+ <h1 id="title" aria-live="polite">Loading details…</h1>
+ <div role="tablist" aria-label="Explore forecasts" id="views">
+  <button type="button" id="tab-map" role="tab" aria-controls="panel-map" data-tab="map">Map</button>
+ <button type="button" id="tab-scorecard" role="tab" aria-controls="panel-scorecard" data-tab="scorecard">Scorecard</button>
+ <button type="button" id="tab-stations" role="tab" aria-controls="panel-stations" data-tab="stations">Stations</button>
+ <button type="button" id="tab-cases" role="tab" aria-controls="panel-cases" data-tab="cases">Case studies</button>
+ </div>
+</header>
+<dialog id="drawer" aria-labelledby="changeTitle"></dialog>
+<main hidden>
+<div class="band exploreTools">
+ <div id="dayTools"><b>Lead day</b><div class="seg" id="lead" role="group" aria-label="Lead day"></div></div>
+ <button class="btn2" id="resetArea" hidden></button>
+ <button class="btn2" id="share">Copy link</button>
+</div>
+<div role="tabpanel" id="panel-map" aria-labelledby="tab-map" tabindex="0" hidden>
+<section class="band mapgrid">
+<div><h2 id="maptitle">Station map</h2><p class="note" id="mapnote"></p><div class="map" id="map"><p class="msg">Loading boundaries…</p></div></div>
+<div>
+<label class="ctl" style="margin-top:6px">Colour the map by<select id="mapmodel"></select></label>
+<div id="maplegend" style="margin-top:14px"></div>
+<div class="focus" id="focus"></div>
+</div>
+</section>
+</div>
+<div role="tabpanel" id="panel-scorecard" aria-labelledby="tab-scorecard" tabindex="0" hidden>
+<section class="band two">
+<div><h2>Scorecard</h2><p class="note" id="scnote"></p>
+<div style="display:flex;flex-wrap:wrap;gap:10px 16px;align-items:flex-end;margin:8px 0"><label class="ctl" style="max-width:260px">Compare against<select id="ref"></select></label><div class="acts"><button class="btn2" id="csv">Download CSV</button></div><div class="ctl">Cells show<div class="seg" id="scmode"><button data-s="score" aria-pressed="true">Scores</button><button data-s="win" aria-pressed="false">Win rate</button></div></div></div>
+<div class="scroll"><table class="sc" id="sc"></table></div>
+<div class="legend" id="sclegend"></div></div>
+<div><h2 id="ltitle">By lead day</h2><p class="note" id="cohort"></p><p class="note" id="lnote">Click a point to jump to that lead day.</p><div class="seg" id="lmode" style="display:inline-flex;margin:4px 0"><button data-l="abs" aria-pressed="true">Values</button><button data-l="rel" aria-pressed="false">Δ vs reference</button><button data-l="skill" aria-pressed="false">Skill vs climatology</button></div><div class="legend" id="leg1"></div><div class="fig" id="leadfig"><svg></svg></div></div>
+</section>
+<section class="band">
+<h2>Deeper looks</h2><p class="note" id="deepnote"></p>
+<div class="deep">
+<div><h3>When does skill fall below 50%?</h3><p class="note" id="hznote"></p><div class="rows" id="hz"></div></div>
+<div><h3>Recent vs long-term</h3><p class="note" id="rcnote"></p><div class="scroll"><table id="rc"></table></div></div>
+<div><h3>CRPS and mean forecast error</h3><p class="note" id="ennote"></p><div class="rows" id="en"></div></div>
+</div>
+</section>
+</div>
+<div role="tabpanel" id="panel-stations" aria-labelledby="tab-stations" tabindex="0" hidden>
+<section class="band">
+<h2 id="striptitle">Station by station</h2><p class="note" id="stripnote"></p>
+<div class="fig" id="stripfig" style="min-height:360px"><svg></svg></div>
+<details open><summary id="tblsum">Table view</summary><div class="scroll"><table id="tbl"></table></div></details>
+</section>
+</div>
+<div role="tabpanel" id="panel-cases" aria-labelledby="tab-cases" tabindex="0" hidden>
+<div class="band" id="caseStatus" role="status"></div>
+<section class="band" id="case" hidden>
+<h2 id="casetitle">Storm case study</h2><label class="ctl" style="display:none;max-width:340px;margin:6px 0">Storm<select id="casepick"></select></label><p class="note" id="casenote"></p>
+<div class="seg" id="casemode" style="display:inline-flex;margin:6px 0 14px"><button data-c="total" aria-pressed="true">Totals</button><button data-c="diff" aria-pressed="false">Forecast − observed</button></div>
+<div class="wall" id="casewall"></div><div class="cbar" id="casebar"></div>
+<h3 id="caseArea" style="margin:22px 0 4px;font:600 17px/1.3 Archivo,system-ui,sans-serif">Model comparison</h3><p class="note" id="casetnote"></p>
+<div class="scroll"><table id="casetbl"></table></div><p class="note" id="casegauge"></p>
+</section>
+</div>
+<details class="band about"><summary>About these scores</summary>
+<a href="/methodology/">Read the verification methodology · v4.0</a>
+<ul class="notes summary">
+<li>Model scores come from the dynamical.org forecast scorecard: each model is checked against hourly airport (ASOS) observations at the nearest grid point. Short-range models only reach day 1 or 2.</li>
+<li>Bench estimates temperature offsets from valid times before the scored window. Dynamical’s retrospective comparison can include scored observations. Corrected views omit baselines.</li>
+<li>Rain is scored as 6-hour average rates, with "wet" meaning 0.1 mm an hour or more. Ensembles are scored on their mean, except CRPS.</li>
+<li>Everything updates each morning. Data: dynamical.org, CC BY-NC-SA 4.0.</li>
+</ul>
+<details class="method"><summary>Full method notes</summary><ul class="notes" id="notes"></ul></details>
+
+</details>
+</main>
+<div id="tip"></div>
+<script src="/vendor/geo-1.min.js"></script>
+<script src="/bench-shell.js"></script>
+<script src="/verification.js"></script>
+<script src="/app.js"></script>
+</body></html>

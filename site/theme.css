@@ -38,3 +38,10 @@
 html body,html body :is(button,select,input,dialog){font-family:Archivo,system-ui,sans-serif;font-variant-numeric:tabular-nums}
 :focus-visible{outline:3px solid var(--wc-focus);outline-offset:3px}
 [hidden]{display:none!important}
+#benchNav{display:flex;align-items:center;flex-wrap:wrap;gap:6px 26px;margin:0 0 18px;padding:0;border-bottom:1px solid var(--wc-divider);font-size:15px}
+#benchNav a{display:inline-flex;align-items:center;min-height:42px;padding:0 1px;color:var(--wc-secondary);text-decoration:none;font-weight:550;border-bottom:3px solid transparent}
+#benchNav a[aria-current=page]{color:var(--wc-primary);border-color:var(--wc-link);font-weight:700}
+#benchNav a:hover{color:var(--wc-link)}
+@media(max-width:560px){
+ #benchNav{gap:2px 6px;justify-content:space-between;font-size:clamp(12px,3.45vw,14px);margin-bottom:14px}
+}

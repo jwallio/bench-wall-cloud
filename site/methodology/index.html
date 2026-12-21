@@ -20,7 +20,7 @@ nav{display:flex;gap:8px 18px;flex-wrap:wrap;font-size:15px}ul,ol{padding-left:2
 </style>
 </head>
 <body>
-<header><div><a href="../">← Model Verification Bench</a>
+<header><div><nav id="benchNav" aria-label="Bench pages"></nav>
 <h1>Verification methodology</h1><p>Version 4.0 · December 2026 · Data schema 5</p></div></header>
 <main>
 <p>Bench asks how forecasts differ at observing stations, how much a steady offset might explain, and how consistently a difference appears across locations. A lower average error alone cannot answer all three questions.</p>
@@ -98,4 +98,5 @@ MAE or CRPS skill = 1 − Σ score<sub>model</sub> / Σ score<sub>climatology</s
 <p>Each pair shares stations and lead range. The difference is the first score minus the second. A win is strictly lower error in station ticks. Equal scores remain in the denominator. A warning identifies cases where one forecast has lower mean error while the other wins at more than half the stations. The median and the average sizes of wins and losses show how the magnitude of differences affects the mean. These product comparisons cannot isolate single causes when training, resolution, initialization or other settings change together.</p>
 <p>For an ensemble, CRPS is the mean absolute member error minus half the mean absolute difference between member pairs. For one deterministic member the second term vanishes. The <a href="https://dynamical.org/scorecard/metrics/">archive publishes CRPS only for member ensembles</a>. We use the deterministic sibling’s MAE as its point-distribution score. The ensemble mean’s MAE versus the deterministic MAE compares point forecasts. The value of probabilistic information compares ensemble CRPS to deterministic MAE on the same stations and leads as the point comparison. This setup favors the ensemble by construction because only it can express uncertainty. It can still score worse. A fairer CRPS comparison would fit a predictive distribution around the deterministic forecast using earlier errors only. AIFS, GFS and RRFS siblings can differ in more than ensemble size.</p>
 <a href="../">← Back to Bench</a>
-</main></body></html>
+</main><script src="/bench-shell.js"></script>
+</body></html>
