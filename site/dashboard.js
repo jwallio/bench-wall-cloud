@@ -36,7 +36,7 @@ const Dashboard=(()=>{
    $('title').textContent=!a?'No matched forecasts for Day '+ctx.lead:
      !b?name(a.id)+' is the only ranked forecast '+when+'.':
      !clear?name(a.id)+' and '+name(b.id)+' are too close to call '+when+'.':
-     name(a.id)+' leads on '+title(ctx.m).toLowerCase()+' '+when+'.';
+     name(a.id)+(ctx.m==='MAE'&&ctx.v===temp?' had the smallest average temperature error ':' ranked first for '+title(ctx.m).toLowerCase()+' ')+when+'.';
    $('finding').textContent=!a?'Try another class, window or lead day.':
      !b?'A comparison needs a second eligible forecast.':
      (metric.b==='target'?name(a.id)+' scores '+score(a.value)+' and '+name(b.id)+' scores '+score(b.value)+'.':
@@ -58,6 +58,14 @@ const Dashboard=(()=>{
        `<b>${fixed(Math.abs(gain),1)}% ${gain>=0?'smaller':'larger'}</b> than guessing the seasonal normal (${score(ref.value)})`}</span>`;
    }
    board();plot();
+   if(ctx.current&&$('highlights').nodeType){
+     for(const id of ['highlights','scores','insights'])$(id).textContent='Matching airports…';
+     more(ctx).catch(error=>{
+       if(!ctx.current())return;
+       console.error(error);
+       for(const id of ['highlights','scores','insights'])$(id).textContent='Additional scores unavailable. Reload to retry.';
+     });
+   }
    $('aboutBoard').innerHTML=`Ranked forecasts share ${num(set.n)} airports across classes and leads. The scorecard below uses its own sample-count screen. Airport matches can cover different observation times. <a href="methodology/#matching">How the comparison works</a>`;
  }
  function bars(rows,ref,v,m,tags=false){
@@ -148,7 +156,200 @@ const Dashboard=(()=>{
      ...crossed,!active.length?'Choose a forecast below the chart or press Show all.':'',
      persistence?'Persistence uses the airports with an earlier observation at each lead.':''].filter(Boolean).join(' ');
  }
- function wire(){
+ const tileRows=['AK -- -- -- -- -- -- -- -- -- -- ME','-- -- -- -- -- WI -- -- VT NH -- --','-- WA ID MT ND MN IL MI -- NY MA --','-- OR NV WY SD IA IN OH PA NJ CT RI','-- CA UT CO NE MO KY WV VA MD DE --','-- -- AZ NM KS AR TN NC SC -- -- --','-- -- -- -- OK LA MS AL GA -- -- --','HI -- -- -- TX -- -- -- -- FL -- --'];
+ const link=(mode,choice,field='temp')=>{
+   const q=new URLSearchParams({mode,area:state.region.toUpperCase(),day:state.lead,days:state.w,field,u:state.units});
+   if(choice!=null)q.set('choice',choice);
+   return 'experiments/?'+q;
+ };
+ function tiles(ctx){
+   const items=B.leaders(data,ctx.footprint,ctx.lead,ctx.tier,ctx.shown);
+   const byState=Object.fromEntries(items.map(o=>[o.state,o])),counts=new Map();
+   for(const r of items)if(r.id)counts.set(r.id,(counts.get(r.id)||0)+1);
+   const winners=[...counts].sort((a,b)=>b[1]-a[1]);
+   const sentence=winners.length?name(winners[0][0])+' leads in '+winners[0][1]+' '+(winners[0][1]===1?'state.':'states.'):'No unique state leaders.';
+   return `<article><p class="eyebrow">By state · Day ${ctx.lead} · ${esc(ctx.m)}</p><h3>${esc(sentence)}</h3>
+     <div class="tileGrid">${tileRows.flatMap(line=>line.split(' ')).map(abbr=>{
+       const item=byState[abbr];if(!item)return '<span></span>';
+       const {id,n,tie}=item,desc=abbr+' · '+(id?name(id):tie?'Tie':'Insufficient coverage')+' · '+n+' airports';
+       return `<button data-state="${abbr.toLowerCase()}" aria-label="${esc(desc)}" title="${esc(desc)}" style="--tile:${id?color(id):'var(--wc-divider)'}">${abbr}</button>`;
+     }).join('')}</div>
+     <div class="legendKeys">${winners.map(([id,n])=>`<span><i style="background:${color(id)}"></i>${esc(name(id))} ${n}</span>`).join('')}</div>
+     <p class="fine">Best measured score within each state. Select a tile to see its ranking. Grey marks ties or limited coverage.</p></article>`;
+ }
+ const idFor=label=>state.meta.order.find(id=>registry[id].label===label);
+ const dayText=(d,last)=>d<0?'none':'Day '+d+(d===last?'+':'');
+ function rangeCard(raw){
+   const cohort=B.match(raw),ref=cohort.rows.Climatology;
+   const spans=cohort.eligible.filter(selected).map(id=>({id,...B.ranges(cohort.rows[id],ref)})).filter(r=>r.last>=0)
+     .sort((a,b)=>b.strong-a.strong||b.useful-a.useful);
+   const best=spans[0];
+   const headline=!best?'No shared seasonal baseline.':best.strong<0?'No run starts above the skill threshold.':
+     name(best.id)+' keeps strong skill through Day '+best.strong+'.';
+   return `<article><p class="eyebrow">Useful range · Temperature</p><h3>${esc(headline)}</h3>
+    ${spans.map(r=>`<div class="rangeItem"><b>${esc(name(r.id))}</b>
+     <small>Strong to ${dayText(r.strong,r.last)} · Beats normal to ${dayText(r.useful,r.last)}</small>
+     <span class="steps" aria-hidden="true">${raw.leads.map(d=>`<i style="--paint:${color(r.id)}" class="${d<=r.strong?'strong':d<=r.useful?'useful':''}"></i>`).join('')}</span></div>`).join('')}
+    <p class="fine">${num(cohort.n)} airports. Filled blocks show at least 50% MSE skill. Outlined blocks still beat the seasonal normal. A + marks the end of a run.</p></article>`;
+ }
+ function correctionCard(offsets){
+   const results=Object.entries(offsets).filter(([id,r])=>id!=='ECCC HRDPS'&&selected(id)&&r.byDay[state.lead])
+     .map(([id,r])=>({id,...r.byDay[state.lead]})).sort((a,b)=>b.improvement-a.improvement);
+   const best=results[0],max=Math.max(.01,...results.map(r=>Math.abs(r.improvement)));
+   const headline=!best?'No earlier fit for this selection.':best.improvement>0?
+     name(best.id)+' cuts error by '+fixed(best.improvement,1)+'%.':'The offset did not reduce error.';
+   return `<article><p class="eyebrow">Fixable error · Day ${state.lead}</p><h3>${esc(headline)}</h3>
+    ${results.map(r=>`<div class="rangeItem"><b>${esc(name(r.id))}</b><small>${num(r.n)} airports · ${fixed(Math.abs(r.improvement),1)}% ${r.improvement>=0?'lower':'higher'}</small>
+     <span class="trackLine"><i style="background:${color(r.id)};width:${50*Math.abs(r.improvement)/max}%;left:${50-50*Math.max(0,r.improvement)/max}%"></i><b style="left:50%"></b></span></div>`).join('')}
+    <p class="fine">${state.w===180?'Select a shorter window to test an offset.':`Temperature RMSE after correcting with the preceding ${state.meta.recent_windows[state.w]-state.w} days. Left is lower error. Both scores use the same airports.`}</p>
+    ${best?`<a href="${link('offset',best.id)}">Explore systematic error →</a>`:''}</article>`;
+ }
+ const questions=[
+   [temp,'MAE','How close is it, hour by hour?','The average absolute temperature error. Every hour counts equally.','Everyday forecast accuracy.','An occasional very large miss can get lost in the average.','Hourly'],
+   [temp,'RMSE','Does it avoid big misses?','Squaring the misses gives large errors extra weight. The result is converted back to degrees.','Frost, extreme heat and outdoor plans.','A few bad days can change this score. Smoothing can help at longer leads.','Big misses'],
+   [temp,'Bias','Does it run warm or cold?','Average forecast minus observation. Positive means warm.','Spotting a steady temperature offset.','Warm and cold sites can cancel. Median |bias| shows the size of a typical airport’s offset.','Warm / cold'],
+   [temp,'RMSE_recent','How good is it after a local correction?','Subtract the earlier average error at each airport and lead, then measure RMSE.','Checking how much an earlier offset actually helped.','The correction can make errors worse. A 180-day score leaves no earlier window.','Corrected'],
+   [temp,'CRPS','How useful is the range of outcomes?','CRPS scores the distribution of ensemble members against the observation.','Comparing uncertainty in ensembles.','A narrow spread can miss the observation. A wide spread can be uninformative.','Range'],
+   [rain,'ETS','Will it rain when it says it will?','Equitable threat score compares hits, misses and false alarms in wet six-hour periods, allowing for chance.','Rain timing. Zero means chance skill and one is perfect.','A wet period needs at least 0.1 mm/h. The score can be negative.','Rain timing'],
+   [rain,'FrequencyBias','Does it forecast rain too often?','At each airport, divide forecast wet periods by observed wet periods. Take the median across airports.','Checking whether a model predicts too many or too few wet periods.','Above one means too often. Below one means too rarely. This says nothing about timing.','Frequency'],
+   [rain,'MAE','How close are the amounts?','Average absolute error in the six-hour mean rain rate, expressed per day.','Comparing how well models estimate amounts.','Dry periods are common. A low average error can hide missed storms.','Amounts']
+ ];
+ const specialist={FSS:'The provider describes a spatial neighbourhood but does not specify the point-station footprint. Interpret cautiously.',
+   CRPS:'The ensemble distribution is scored against six-hour rain rates. The seasonal baseline often scores better. Member-level scoring remains unverified.',
+   HSS:'Heidke skill score credits wet and dry hits after allowing for chance.',
+   Bias:'Average forecast minus observed rate per day. Wet and dry errors can cancel.'};
+ function chooser(cache){
+   const {v,m,lead:d,tier}=state;
+   const cards=questions.filter(q=>q[0]===v),active=cards.find(q=>q[1]===m);
+   const dataFor=(variable,key)=>{
+     const ds=cache[variable+key];if(!ds)return null;
+     const group=key==='CRPS'?'ensemble':tier;
+     const footprint=key==='FrequencyBias'?cache[rain+'MAE']:ds;
+     const subset=variable===temp&&key==='MAE'?B.match(ds):B.match(ds,{tier:group,footprint,reference:false});
+     const rows=B.ranking(ds,subset,d,group,group===tier?state.shown:null);
+     return {rows,n:subset.n};
+   };
+   const comparison=questions.map(([x,k])=>dataFor(x,k));
+   const q=active?comparison[questions.indexOf(active)]:null;
+   const cols=questions.map((item,j)=>({item,...comparison[j]})).filter(c=>!['CRPS','RMSE_recent'].includes(c.item[1]));
+   const models=[...new Set(cols.flatMap(c=>c.rows.map(r=>r.id)))];
+   const radio=cards.map(item=>{
+     const [,key,label]=item,checked=m===key,rows=comparison[questions.indexOf(item)]?.rows;
+     return `<label class="question"><input type="radio" name="question" value="${key}" ${checked?'checked':''}>
+       <strong>${label}</strong><span>${esc(title(key,v))}${key==='RMSE_recent'?'':' · '+key.split('_')[0]}</span>
+       <small>${rows?.length?esc(name(rows[0].id))+' · '+score(rows[0].value,v,key):'No shared scores'}</small></label>`;
+   }).join('');
+   const desc=active?`<div class="duo explanation"><article><p class="eyebrow">${esc(title(m))} · ${unit(v,m)||'unitless'}</p><h3>${active[2]}</h3>
+      <dl>${['What it measures','How to read it','Best for','Watch out'].map((k,i)=>`<dt>${k}</dt><dd>${[active[3],rule(m)[0].toUpperCase()+rule(m).slice(1)+'.',active[4],active[5]][i]}</dd>`).join('')}</dl></article>
+     <article><p class="eyebrow">${esc(state.tier==='all'?'All forecasts':tierLabel[state.tier])} · Day ${d} · ${num(q?.n||0)} airports</p>
+     <h3>${esc(title(m))} ${unit(v,m)}</h3>${q?.rows.length?bars(q.rows,null,v,m,true).join(''):'<p>No comparable forecasts at this lead.</p>'}
+     <p class="fine aside">${m==='FrequencyBias'?'Left is too rare, right is too often. Ratio scale centred on 1.':m==='Bias'?'Cold to the left, warm to the right.':'Scores use this question’s matched airports.'}</p></article></div>`:'';
+   const special=state.meta.vm.filter(([x,k])=>x===v&&!cards.some(c=>c[1]===k));
+   const more=special.map(([,k])=>`<div><button data-extra="${k}" aria-pressed="${m===k}">${esc(state.metrics[k].l)}</button> ${specialist[k]||(k.endsWith('_bc')?'Retrospective offsets can include scored observations.':'Uses earlier valid times only.')}</div>`).join('');
+   $('scores').innerHTML=`<div class="sectionHead"><h2>What do you want to know about the forecast?</h2>
+    <div class="classTabs"><button data-var="${temp}" aria-pressed="${v===temp}">Temperature</button><button data-var="${rain}" aria-pressed="${v===rain}">Precipitation</button></div></div>
+    <div class="questions" role="radiogroup" aria-label="Choose a forecast question">${radio}</div>${desc}
+    <article class="matrix"><h3>Same models, different questions</h3><p class="fine">Day ${d} · Rank within each column. Airport counts vary by question. A dash means no eligible score.</p>
+    <div class="scroll"><table><thead><tr><th>Model</th>${cols.map(c=>`<th>${c.item[6]}<br>${num(c.n)} sites</th>`).join('')}</tr></thead><tbody>
+    ${models.map(id=>`<tr><th scope="row">${esc(name(id))}</th>${cols.map(c=>{
+       const r=c.rows.find(x=>x.id===id);
+       return `<td class="${r?.rank===1?'topRank':''}">${r?.rank??'—'}</td>`;
+    }).join('')}</tr>`).join('')}</tbody></table></div></article>
+    <details class="box specialists" ${active?'':'open'}><summary>More scores for specialists</summary>${more}</details>`;
+ }
+ function mini(series,key,unitLabel){
+   const points=data.leads.map(d=>series?.byDay[d]?.[key]??null);
+   const extent=Math.max(.001,...points.map(Math.abs));
+   return `<div class="mini" role="img" aria-label="${esc(points.map((x,d)=>'Day '+d+' '+(x==null?'missing':fixed(x)+unitLabel)).join(', '))}">
+    ${points.map((x,d)=>`<div title="Day ${d} · ${x==null?'No score':fixed(x)+unitLabel}"><i style="height:${44*Math.abs(x)/extent}%;${x>=0?'bottom':'top'}:50%;background:var(--wc-link)"></i><span>${d}</span></div>`).join('')}</div>`;
+ }
+ function experiments(raw,offsets){
+   const {lead:d}=state,measure=x=>score(x,temp,'RMSE');
+   const aifs=idFor('AIFS Single'),ens=idFor('AIFS ENS'),gfs=idFor('GFS');
+   const a=Analysis.comparison(raw,raw,ens,aifs),e=a.byDay[d],g=offsets[gfs],o=g?.byDay[d];
+   const diff=x=>Math.abs(x)<.00001?'equal':x<0?'lower':'higher';
+   const scale=factor(temp,'RMSE'),u=unit(temp,'RMSE');
+   const series={byDay:Object.fromEntries(a.days.map(k=>[k,{value:a.byDay[k]?a.byDay[k].value*scale:null}]))};
+   const diagnostic=Analysis.diagnostics(raw,d,state.tier==='all'?'raw':state.tier);
+   const moves=diagnostic.after.filter(x=>diagnostic.before.find(y=>x.id===y.id).rank!==x.rank);
+   const mountain=B.mountain(raw,d,[aifs,idFor('HRRR'),idFor('RRFS')]);
+   const small=mountain.wins.slice(0,3);
+   const pairs=Analysis.pairs.map(([left,right,label],index)=>{
+     const x=Analysis.comparison(raw,raw,idFor(left),idFor(right)).byDay[d];
+     if(!x)return null;
+     const [winner,other,w]=x.value<0?[left,right,x.w]:[right,left,x.lost];
+     return {index,label,winner,other,w,...x};
+   }).filter(Boolean).sort((x,y)=>Math.abs(y.value)-Math.abs(x.value));
+   const show=pairs.slice(0,4),split=pairs.find(p=>p.split);
+   if(split&&!show.includes(split))show.push(split);
+   const generation=pairs.find(p=>p.label==='Forecast generation and configuration change');
+   if(generation&&!show.includes(generation))show.push(generation);
+   const card=(mode,choice,tag,question,finding,chart,caption,action,field)=>`<article>
+    <p class="eyebrow">${tag}</p><h3>${question}</h3><p>${esc(finding)}</p>${chart}
+    <p class="fine">${caption}</p><a href="${link(mode,choice,field)}">${action} →</a></article>`;
+   const pairRows=show.map(p=>`<div class="pairLine"><b>${esc(p.winner)} vs ${esc(p.other)}</b>
+     <small>${measure(Math.abs(p.value))} lower · wins at ${fixed(100*p.w/p.n,1)}% of ${num(p.n)} airports</small>
+     <span class="trackLine"><i style="background:var(--wc-link);width:${100*Math.abs(p.value)/(Math.abs(pairs[0].value)||1)}%"></i></span>
+     ${p.split?'<small class="warning">The majority of airports favour the other forecast.</small>':''}</div>`).join('');
+   $('insights').innerHTML=`<h2>Why the models differ</h2>
+    <p class="fine">${esc(scope.name)} · Temperature RMSE · Day ${d} · Last ${state.w} days. These comparisons can differ in training, resolution and run times.</p>
+    <div class="duo">
+    ${card('ensemble',0,'Ensemble value · AIFS','Is the ensemble better than the single run?',
+      e?`The ensemble mean has ${measure(Math.abs(e.value))} ${diff(e.value)} error on average across ${num(e.n)} airports. It wins at ${fixed(100*e.w/e.n,1)}% of them.`:'No matched AIFS runs at this lead.',
+      mini(series,'value',u),`Ensemble minus single run in ${u} by day. Below zero favours the ensemble. Smoothing can reduce large errors.`,'Explore ensemble value','mae')}
+    ${card('difficulty',state.tier==='all'?'raw':state.tier,'Station difficulty · Mountain airports','Where do finer grids help?',
+      mountain.n?`A 3 km regional forecast beats AIFS Single at ${mountain.wins.length} of ${mountain.n} airports at or above 1,000 m.`:'No shared high-elevation regional forecasts at this lead.',
+      small.map(r=>`<div class="pairLine"><b>${esc(r.s.name)}, ${r.s.state} · ${num(r.s.elev)} m</b>
+       <small>${esc(name(r.winner))} ${measure(r.local)} · AIFS Single ${measure(r.ai)}</small>
+       <span class="trackLine"><i style="width:100%;background:${color(aifs)}"></i><i style="width:${100*r.local/r.ai}%;background:${color(r.winner)}"></i></span></div>`).join(''),
+      diagnostic.points.length?`${diagnostic.flags.size} of ${num(diagnostic.points.length)} airports flagged for investigation. ${diagnostic.after.length?moves.length+' models change rank when they are excluded.':'No eligible ranking after exclusions.'}`:'Too little coverage to flag shared errors.','Explore station difficulty')}
+    ${card('pair',pairs[0]?.index,'Paired models','Which changes made the biggest difference?',
+      pairs.length?pairs[0].winner+' and '+pairs[0].other+' had the largest mean gap on shared airports.':'No paired products at this lead.',
+      pairRows,'WeatherNext 3 at 0.05° changes training and resolution together. Win rates count airports, including ties in the denominator.','Explore paired models')}
+    ${card('offset',gfs,'Systematic error · GFS','Would a local correction help?',
+      o?`A steady offset accounts for ${fixed(o.value,1)}% of historical squared error. Using earlier errors ${o.improvement>=0?'reduced':'increased'} RMSE by ${fixed(Math.abs(o.improvement),1)}% over ${num(o.n)} airports.`:'No earlier training data for this window or lead.',
+      o?mini(g,'improvement','%'):'','Percent reduction in RMSE by day. Below zero means the adjustment hurt. The historical share is not a guaranteed gain.','Explore systematic error')}
+    </div>`;
+ }
+ async function more(ctx){
+   const cache={};
+   const get=async(v,m)=>{cache[v+m]=await ctx.read(v,m)};
+   const raw=ctx.read(temp,'RMSE',true);
+   const bias=ctx.read(temp,'Bias',true);
+   const fit=ctx.w===180?null:ctx.read(temp,'RMSE_recent',true);
+   const [r,b,c]=await Promise.all([raw,bias,fit,...questions.filter(([v,m])=>m!=='RMSE_recent'||fit).map(([v,m])=>get(v,m))]);
+   if(!ctx.current())return;
+   const offsets={};
+   for(const id of B.products(r))if(c)offsets[id]=Analysis.offsets(r,b,c,id);
+   $('highlights').innerHTML=tiles(ctx)+rangeCard(cache[temp+'RMSE'])+correctionCard(offsets);
+   chooser(cache);experiments(r,offsets);
+   if(focusTarget){
+     $('scores').querySelector(focusTarget)?.focus({preventScroll:true});focusTarget=null;
+   }
+ }
+ let focusTarget=null;
+ function connect({choose,region}){
+   $('highlights').onclick=e=>{
+     const b=e.target.closest('[data-state]');
+     if(b){region(b.dataset.state);$('desk').scrollIntoView()}
+   };
+   $('scores').onchange=e=>{
+     if(e.target.name==='question'){
+       focusTarget='input:checked';choose(state.v,e.target.value);
+     }
+   };
+   $('scores').onclick=e=>{
+     const b=e.target.closest('button');if(!b)return;
+     if(b.dataset.var){
+       focusTarget='[data-var][aria-pressed=true]';
+       choose(b.dataset.var,b.dataset.var===rain?'ETS':'MAE');
+     }else if(b.dataset.extra){
+       focusTarget='[data-extra][aria-pressed=true]';choose(state.v,b.dataset.extra);
+     }
+   };
+ }
+ function wire(actions){
+   connect(actions);
    $('board').onclick=e=>{if(e.target.closest('.more')){open=!open;board();$('board').querySelector('.more')?.focus({preventScroll:true})}};
    $('plotAll').onclick=()=>{hidden.clear();plot()};
    $('plotClear').onclick=()=>{hidden=new Set(set.eligible);persistence=false;plot()};

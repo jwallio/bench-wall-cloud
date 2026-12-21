@@ -546,7 +546,7 @@ function fillMetric(){const have=new Set(VM.filter(([v])=>v===S.v).map(([,m])=>m
  $('#metric').innerHTML=`<optgroup label="Recommended">${g.filter(x=>x[1]===1).map(opt).join('')}</optgroup><optgroup label="For specific questions">${g.filter(x=>x[1]===2).map(opt).join('')}</optgroup>`}
 function choose(v,m){
  S.v=v;S.m=m;
- $('#var button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===v));
+ $$('#var button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===v));
  refreshCatalogue();renderAll();
 }
 function changeTier(tier){
@@ -567,7 +567,7 @@ function refreshCatalogue(){
  configureModels(META);
  fillMetric();
  $('#tier').value=S.tier;
- $('#classes button').forEach(b=>{
+ $$('#classes button').forEach(b=>{
    b.disabled=b.dataset.tier==='station'&&S.v!=='temperature_2m';
    b.setAttribute('aria-pressed',b.dataset.tier===S.tier);
  });
@@ -648,5 +648,5 @@ const redraw=()=>renderAll();new MutationObserver(redraw).observe(document.docum
 addEventListener('hashchange',()=>{const h=location.hash.slice(1).toLowerCase();if(REG[h]&&h!==S.region)setRegion(h)});
 Promise.all(['meta','states'].map(n=>fetch(`data/${n}.json`).then(r=>{if(!r.ok)throw new Error(n);return r.json()}))).then(([m,s])=>{META=m;STATES=s;VM=m.vm;W=m.windows;L=m.leads;for(const st of m.stations)STI[st.id]=st;
  readURL();wire();
- if(S._st)S.station=S._st;setRegion(S.region,!!S._st)}).catch(()=>{$('#title').textContent='The score files did not load';$('#subtitle').textContent='Reload the page to try again.'});
+ if(S._st)S.station=S._st;setRegion(S.region,!!S._st)}).catch(error=>{console.error(error);$('#title').textContent='The score files did not load';$('#subtitle').textContent='Reload the page to try again.'});
 }
