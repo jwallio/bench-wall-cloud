@@ -29,8 +29,8 @@ The [methodology](../site/methodology/index.html#references) gives the formula. 
 
 These totals precede regional screening. The 180-day score has no earlier training data. A missing or inconsistent input cannot silently become a zero offset. The pooled estimator sums earlier errors and counts over supported leads. Station scores retain scored sample counts. The test separates valid times, with no guarantee of real-time availability before each issue. Shifted MAE cannot be inferred from the summaries.
 
-## Preview readiness
+## Cloudflare preview
 
-The separate `wrangler.preview.jsonc` uses the static assets in `dist/`, a distinct preview Worker name and no custom routes. Production configuration and the daily deployment workflow are unchanged. Check the package locally with `wrangler versions upload --dry-run --config wrangler.preview.jsonc --preview-alias offsets`. This checks compilation only. A live upload, Worker existence, access controls and account permissions remain untested. [Cloudflare version URLs](https://developers.cloudflare.com/workers/configuration/previews/) are separate from the local Tailscale preview.
+The [offsets preview](https://offsets-bench-wall-cloud-preview.jlwall33.workers.dev) serves the approved v3.2 package and regional RMSE changelog. The separate `wrangler.preview.jsonc` uses `dist/`, Worker `bench-wall-cloud-preview`, an empty previews block and no custom routes. Wrangler 4.161.0 created the preview with `wrangler preview --config wrangler.preview.jsonc --name offsets --ignore-base-config`. The production Worker kept the same deployment and version at 100% traffic. Seven representative responses matched local SHA-256 digests, including the methodology and NC support file.
 
 The offline package contains 198 static assets. Generated data grows from 144,856,328 to 167,575,297 bytes. Schema 5 and lead format 2 identify the new layout. Keep site and data together on rollback. The prior local revision is `9599275`.
