@@ -16,10 +16,14 @@ selecting only the needed columns, so one year of hourly observations (about 54 
 takes seconds instead of minutes.
 """
 from __future__ import annotations
-import argparse, csv, datetime as dt, io, json, os, re, sys, time, urllib.request
+import argparse, hashlib, csv, datetime as dt, io, json, os, re, sys, time, urllib.request
 from pathlib import Path
 import numpy as np
 import polars as pl
+if __package__:
+    from .matching import publish, registry, NO_EVENTS, UNDEFINED, LOW_COVERAGE, NO_PRIOR
+else:
+    from matching import publish, registry, NO_EVENTS, UNDEFINED, LOW_COVERAGE, NO_PRIOR
 
 SCORECARD = 'https://assets.dynamical.org/scorecard'
 ASOS = 'https://data.source.coop/dynamical/asos-parquet/year={year}/data.parquet'
@@ -31,19 +35,22 @@ NS_DAY = 86_400_000_000_000
 REFS = ['Climatology', 'Persistence']
 CLIM_YEARS_N = 10
 WET = 0.1  # mm/h, dynamical.org's wet threshold for 6-hour mean rates
+BASELINE_COVERAGE_PERCENT = 75
+OFFSET_DAYS = 180
+RECENT_WINDOWS = {7: 30, 14: 90, 30: 90, 90: 180}
+PRIOR_METRICS = ('RMSE_prior', 'RMSE_pool', 'RMSE_recent')
+VM.extend(('temperature_2m', m) for m in PRIOR_METRICS)
 
 
 def log(*a):
     print(time.strftime('%H:%M:%S'), *a, flush=True)
 
 
-def rnd(x):
-    return None if x is None or not np.isfinite(x) else (0 if x == 0 else float(f'{x:.3g}'))
-
-
 def download(url: str, path: Path) -> bool:
     """Download if changed (ETag/Last-Modified kept next to the file). Returns True if new content."""
-    if os.environ.get('BENCH_OFFLINE') and path.exists():
+    if os.environ.get('BENCH_OFFLINE'):
+        if not path.exists():
+            raise FileNotFoundError(f'Offline input missing: {path}')
         return False
     meta = path.with_suffix(path.suffix + '.etag')
     req = urllib.request.Request(url)
@@ -84,12 +91,83 @@ def load_stations(cache: Path) -> dict:
     return st
 
 
-def build_scores(out: Path, cache: Path):
+PRIOR_COVERAGE_PERCENT = 50
+
+
+def prior_scores(rmse, bias, long_bias, n, long_n, aligned, days, outer=180):
+    """Station × model × lead. Subtract nested signed-error sums before rounding."""
+    # Estimate cadence separately for each model/lead, using positive Bias counts.
+    import warnings
+    with warnings.catch_warnings():
+        warnings.filterwarnings('ignore', 'All-NaN slice encountered')
+        twice = np.nanmedian(np.where(n > 0, n, np.nan), axis=0) * 2
+    typical = np.nan_to_num(twice).astype(np.int64)
+    denominator = 200 * days
+    floor = np.maximum(1, (typical * (outer-days) * PRIOR_COVERAGE_PERCENT
+                           + denominator-1) // denominator)
+    prior_n = long_n.astype(np.int64) - n
+    ok = (aligned & (n > 0) & (prior_n >= floor) & np.isfinite(long_bias)
+          & np.isfinite(bias) & np.isfinite(rmse) & (rmse >= np.abs(bias)))
+    total = np.where(ok, long_bias.astype(float)*long_n - bias.astype(float)*n, 0)
+    pooled_n = np.where(ok, prior_n, 0).sum(-1, keepdims=True)
+    offsets = (total / np.maximum(prior_n, 1),
+               total.sum(-1, keepdims=True) / np.maximum(pooled_n, 1))
+    # Same scored stations for both estimators. Preserve deterioration.
+    return [np.where(ok, np.sqrt(np.maximum(0, rmse.astype(float)**2
+                                             - 2*c*bias + c*c)), np.nan) for c in offsets]
+
+
+def add_prior_scores(df, values, counts, flags, windows, leads):
+    if 180 not in windows:
+        raise ValueError('180-day Bias required for prior offsets')
+    width = len(windows)*len(leads)
+    def block(metric, array):
+        start = VM.index(('temperature_2m', metric))*width
+        return array[:, :, start:start+width].reshape(*array.shape[:2], len(windows), len(leads))
+
+    # Validate dates per station rather than assuming that all stations report daily.
+    ends = {}
+    for metric in ('Bias', 'RMSE'):
+        rows = df.filter((pl.col('variable') == 'temperature_2m') & (pl.col('metric') == metric))
+        dates = np.full((*values.shape[:2], width), -1, np.int64)
+        dates[rows['sid'].to_numpy(), rows['mid'].to_numpy(), rows['cell'].to_numpy() % width] = (
+            rows['max_valid'].cast(pl.Int64).fill_null(-1).to_numpy())
+        ends[metric] = dates.reshape(*values.shape[:2], len(windows), len(leads))
+    bias, rmse = block('Bias', values), block('RMSE', values)
+    n, nr = block('Bias', counts), block('RMSE', counts)
+    for j, w in enumerate(windows):
+        if w not in RECENT_WINDOWS:
+            continue
+
+        def fit(outer):
+            k = windows.index(outer)
+            end = ends['Bias'][:, :, j]
+            aligned = ((end >= 0) & (end == ends['Bias'][:, :, k]) & (end == ends['RMSE'][:, :, j])
+                       & (n[:, :, j] == nr[:, :, j]))
+            return prior_scores(rmse[:, :, j], bias[:, :, j], bias[:, :, k],
+                                n[:, :, j], n[:, :, k], aligned, w, outer)
+
+        per_lead, pooled = fit(180)
+        recent = per_lead if RECENT_WINDOWS[w] == 180 else fit(RECENT_WINDOWS[w])[0]
+        for metric, score in zip(PRIOR_METRICS, (per_lead, pooled, recent), strict=True):
+            block(metric, values)[:, :, j] = score
+            block(metric, counts)[:, :, j] = nr[:, :, j]
+            block(metric, flags)[:, :, j] = np.where(
+                (nr[:, :, j] >= 0) & ~np.isfinite(score), NO_PRIOR, 0)
+
+
+def build_scores(out: Path, cache: Path, *, intermediate=False):
     t0 = time.time()
     download(f'{SCORECARD}/stations.csv', cache / 'stations.csv')
     download(f'{SCORECARD}/statistics.parquet', cache / 'statistics.parquet')
     stations = load_stations(cache)
-    df = pl.read_parquet(cache / 'statistics.parquet', columns=['station_id', 'model', 'variable', 'metric', 'lead_time', 'window', 'value', 'min_valid', 'max_valid'])
+    parquet = cache / 'statistics.parquet'
+    with parquet.open('rb') as stream:
+        digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+    df = pl.read_parquet(parquet, columns=['station_id', 'model', 'variable', 'metric', 'lead_time',
+                                         'window', 'value', 'count', 'min_valid', 'max_valid'])
+    if df['count'].null_count() or df['count'].min() < 0 or df['value'].is_infinite().any():
+        raise ValueError('Invalid score or sample count')
     log('scorecard rows', df.height)
     vm_df = pl.DataFrame({'variable': [v for v, _ in VM], 'metric': [m for _, m in VM], 'vm': list(range(len(VM)))}, schema={'variable': pl.Utf8, 'metric': pl.Utf8, 'vm': pl.Int32})
     df = df.with_columns(pl.col('variable').cast(pl.Utf8), pl.col('metric').cast(pl.Utf8), pl.col('model').cast(pl.Utf8), pl.col('station_id').cast(pl.Utf8))
@@ -99,62 +177,56 @@ def build_scores(out: Path, cache: Path):
             .with_columns((pl.col('lead_time').cast(pl.Int64) // NS_DAY).cast(pl.Int32).alias('lead'),
                           (pl.col('window').cast(pl.Int64) / NS_DAY).round().cast(pl.Int32).alias('wd'))
             .with_columns(pl.when(pl.col('variable').eq('precipitation_surface') & pl.col('metric').is_in(list(PREC_AMOUNT)))
-                            .then(pl.col('value') * 86400.0).otherwise(pl.col('value')).alias('value'))
-            .filter(pl.col('value').is_not_null() & pl.col('value').is_not_nan()))
+                            .then(pl.col('value') * 86400.0).otherwise(pl.col('value')).alias('value')))
     windows = sorted(df['wd'].unique().to_list()); leads = list(range(int(df['lead'].max()) + 1))
     W, L = len(windows), len(leads)
-    st_state = pl.DataFrame({'station_id': list(stations), 'state': [s['state'] for s in stations.values()]})
-    df = df.join(st_state, on='station_id', how='left').with_columns(
-        ((pl.col('vm') * W + pl.col('wd').replace_strict(windows, list(range(W)))) * L + pl.col('lead')).alias('cell'))
-    NV = len(VM) * W * L
+    ids = sorted(s for s in df['station_id'].unique() if s in stations and stations[s]['state'])
     models = sorted(df['model'].unique().to_list())
-
-    def flat(frame: pl.DataFrame, key: str) -> dict:
-        """{key value: {model: [NV floats]}} averaging over stations (NaN-free mean)."""
-        g = frame.group_by(key, 'model', 'cell').agg(pl.col('value').mean())
-        res = {}
-        for (k, m), part in g.group_by([key, 'model']):
-            arr = np.full(NV, np.nan); arr[part['cell'].to_numpy()] = part['value'].to_numpy()
-            res.setdefault(k, {})[m] = arr
-        return res
-    has_state = df.filter(pl.col('state').is_not_null() & (pl.col('state') != ''))
-    states = flat(has_state, 'state')
-    states['US'] = flat(has_state.with_columns(pl.lit('US').alias('us')), 'us')['US']
-    states_out = {k: {m: [rnd(x) for x in a] for m, a in v.items()} for k, v in sorted(states.items())}
-
-    # per-station files, one per state: scaled integers, empty = missing
-    scale = [100 if v == 'temperature_2m' else 1000 for v, _ in VM]
-    scale_cell = np.repeat(np.array(scale, float), W * L)
-    (out / 'st').mkdir(parents=True, exist_ok=True)
-    per = {}
-    for (sid, m), part in has_state.group_by(['station_id', 'model']):
-        arr = np.full(NV, np.nan); arr[part['cell'].to_numpy()] = part['value'].to_numpy()
-        per.setdefault(stations.get(sid, {}).get('state'), {}).setdefault(sid, {})[m] = arr
+    df = df.filter(pl.col('station_id').is_in(ids)).with_columns(
+        pl.col('station_id').replace_strict(dict(zip(ids, range(len(ids)))), return_dtype=pl.Int32).alias('sid'),
+        pl.col('model').replace_strict(dict(zip(models, range(len(models)))), return_dtype=pl.Int32).alias('mid'),
+        ((pl.col('vm') * W + pl.col('wd').replace_strict(windows, list(range(W)))) * L + pl.col('lead')).alias('cell'))
+    if df['lead'].min() < 0 or df['wd'].min() < 1:
+        raise ValueError('Invalid window or lead')
+    shape = (len(ids), len(models), len(VM)*W*L)
+    idx = tuple(df[k].to_numpy() for k in ('sid', 'mid', 'cell'))
+    values = np.full(shape, np.nan, np.float32)
+    counts = np.full(shape, -1, np.int32)  # missing row distinct from count zero
+    values[idx] = df['value'].to_numpy()
+    counts[idx] = df['count'].to_numpy()
+    if np.count_nonzero(counts >= 0) != df.height:
+        raise ValueError('Duplicate station/model/cell')
+    flags = np.zeros(shape, np.uint8)
+    flags[(counts >= 0) & ~np.isfinite(values)] = UNDEFINED
+    # Null ETS/HSS can also mean all-wet. Require a matching undefined
+    # frequency bias (no observed wet bins) to infer a dry contingency table.
+    cell = lambda m: slice((len(TEMP)+PREC.index(m))*W*L, (len(TEMP)+PREC.index(m)+1)*W*L)
+    freq = cell('FrequencyBias')
+    for metric in ('ETS', 'HSS'):
+        c = cell(metric)
+        dry = ((flags[:, :, c] == UNDEFINED) & (counts[:, :, c] > 0)
+               & (counts[:, :, c] == counts[:, :, freq]) & (flags[:, :, freq] == UNDEFINED))
+        flags[:, :, c][dry] = NO_EVENTS
+    add_prior_scores(df, values, counts, flags, windows, leads)
     period_end = df['max_valid'].max(); w_max = max(windows)
     pstart = df.filter(pl.col('wd') == w_max)['min_valid'].min()
     fmt_d = lambda v: (v if isinstance(v, dt.datetime) else dt.datetime.fromtimestamp(v / 1e9, dt.UTC)).strftime('%Y-%m-%d')
-    scored = set(df['station_id'].unique().to_list())
     meta = dict(source='dynamical.org forecast scorecard (statistics.parquet, stations.csv), CC BY-NC-SA 4.0',
                 built=dt.datetime.now(dt.UTC).strftime('%Y-%m-%dT%H:%MZ'),
                 models=models, vm=[list(x) for x in VM], windows=windows, leads=leads,
                 period_end=fmt_d(period_end), period_start_max=fmt_d(pstart), period_start_180=fmt_d(pstart),
                 units={'temperature_2m': 'degC', 'precipitation_amount': 'mm/day'},
-                stations=[stations[s] for s in sorted(stations) if s in scored])
-    # keep arrays for the baseline merge
-    np.savez_compressed(cache / 'scores_arrays.npz', windows=np.array(windows), leads=np.array(leads))
-    write_json(out / 'meta.json', meta)
-    write_json(out / 'states.json', states_out)
-    for state, d in per.items():
-        if not state: continue
-        obj = {'vm': [list(x) for x in VM], 'windows': windows, 'leads': leads, 'scale': scale,
-               's': {sid: {m: encode(a, scale_cell) for m, a in sorted(ms.items())} for sid, ms in sorted(d.items())}}
-        write_json(out / 'st' / f'{state}.json', obj)
-    log(f'scores: {len(states_out) - 1} states, {len(meta["stations"])} stations, period end {meta["period_end"]}, {time.time() - t0:.0f}s')
-
-
-def encode(arr, scale_cell):
-    q = np.round(arr * scale_cell)
-    return ','.join('' if not np.isfinite(x) else str(int(x)) for x in q)
+                stations=[stations[s] for s in ids], registry=registry(models),
+                schema=2, recent_windows=RECENT_WINDOWS, prior_coverage_percent=PRIOR_COVERAGE_PERCENT, statistics_sha256=digest, baseline_coverage_percent=BASELINE_COVERAGE_PERCENT)
+    # The baseline step reads the unfiltered station cube. Never re-average
+    # the already matched regional summaries or rounded station exports.
+    np.savez(cache / 'scores_arrays.npz', values=values, counts=counts, flags=flags,
+             digest=digest, ids=ids, models=models)
+    if intermediate:
+        write_json(out / 'meta.json', meta)
+    else:
+        publish(out, meta, models, values, counts, flags)
+    log(f'scores: {len(ids)} stations, period end {meta["period_end"]}, {time.time() - t0:.0f}s')
 
 
 def write_json(path: Path, obj):
@@ -191,14 +263,18 @@ def obs_year(year: int, ids: list[str], cache: Path):
 
 
 def update_obs(out: Path, cache: Path, refresh_years: list[int] | None = None):
-    meta = json.load(open(out / 'meta.json'))
+    meta = json.loads((out / 'meta.json').read_text())
     ids = [s['id'] for s in meta['stations']]
     end = dt.date.fromisoformat(meta['period_end'])
-    years = list(range(end.year - CLIM_YEARS_N, end.year + 1))
+    years = observation_years(end, max(meta['windows']))
     # the current year always changes; the previous year only while late reports still arrive
     refresh = set(refresh_years or [end.year] + ([end.year - 1] if end.timetuple().tm_yday <= 31 else []))
     for y in years:
         f = cache / 'obs' / f'{y}.npz'
+        if os.environ.get('BENCH_OFFLINE'):
+            if not f.exists():
+                raise FileNotFoundError(f'Offline observation cache missing: {f}')
+            continue
         if y in refresh or not f.exists():
             for attempt in range(3):
                 try: obs_year(y, ids, cache); break
@@ -206,6 +282,8 @@ def update_obs(out: Path, cache: Path, refresh_years: list[int] | None = None):
                     log(f'obs {y} attempt {attempt + 1} failed: {e!r}'[:300])
                     if attempt == 2: raise
                     time.sleep(10)
+    if os.environ.get('BENCH_OFFLINE'):
+        return
     for f in (cache / 'obs').glob('*.npz'):
         if int(f.stem) not in years: f.unlink(); log('dropped old obs year', f.stem)
 
@@ -275,13 +353,14 @@ def clim_stats(V, idx, scale, missing, y):
     for a in range(0, V.shape[0], 32):
         b = min(V.shape[0], a + 32)
         x = V[a:b][:, idx].astype(np.float64)
-        x[x == missing] = np.nan; x /= scale
-        with np.errstate(invalid='ignore'): mean[a:b] = np.nanmean(x, axis=-1)
+        x[(x == missing) | ~np.isfinite(x)] = np.nan; x /= scale
+        n = np.isfinite(x).sum(-1)
+        mean[a:b] = np.divide(np.nansum(x, axis=-1), n, out=np.full(n.shape, np.nan), where=n >= 10)
         crps[a:b] = crps_sample(x, y[a:b])
     return mean, crps
 
 
-def crps_sample(x, y):
+def crps_sample(x, y, min_members=10):
     """CRPS of empirical ensembles (..., n) with NaNs against obs y (...)."""
     x = np.sort(x, axis=-1); ok = np.isfinite(x); n = ok.sum(-1).astype(np.float64)
     with np.errstate(invalid='ignore', divide='ignore'):
@@ -290,94 +369,186 @@ def crps_sample(x, y):
         w = np.where(ok, 2 * rank - n[..., None] - 1, 0)
         e_xx = 2 * np.sum(w * np.where(ok, x, 0), axis=-1) / (n * n)
         out = e_xy - 0.5 * e_xx
-    out[(n < 10) | ~np.isfinite(y)] = np.nan
+    out[(n < min_members) | ~np.isfinite(y)] = np.nan
     return out
 
 
-def build_baselines(out: Path, cache: Path):
-    """Score climatology and persistence at every station; merge into states.json and st/*.json.
-    Climatology: obs at the same UTC hour (temperature) or 6-h bin (precip) within +/-15 days of the date in the
-    last 10 complete years (mean for deterministic scores; the whole sample as an ensemble for CRPS).
-    Persistence: obs at the same UTC hour/bin d+1 days earlier for lead day d. Window W, lead d: valid times in
-    (END - W days + d days, END]. Temperature gaps <= 2 h filled linearly; precip as 6-h mean rates, wet >= 0.1 mm/h."""
-    t0 = time.time()
-    meta = json.load(open(out / 'meta.json'))
-    ids = [s['id'] for s in meta['stations']]; NS = len(ids)
-    W = meta['windows']; L = meta['leads']; vi = {tuple(k): i for i, k in enumerate(meta['vm'])}
-    END = dt.datetime.fromisoformat(meta['period_end']).replace(tzinfo=dt.UTC)
-    years = list(range(END.year - CLIM_YEARS_N, END.year + 1)); clim_years = years[:-1]
-    T, P6, h0 = load_obs(cache, ids, years); NH = T.shape[1]; nb = P6.shape[1]
-    hix = lambda d: int(d.timestamp() // 3600) - h0
-    MAXW = max(W)
-    tv = np.arange(hix(END) - MAXW * 24 + 1, hix(END) + 1)            # hourly valid times
-    bv = np.arange(hix(END) - MAXW * 24, hix(END) - 5, 6)             # 6-h bin starts (00/06/12/18 UTC)
-    tv_dt = [dt.datetime.fromtimestamp((h + h0) * 3600, dt.UTC) for h in tv]
-    bv_dt = [dt.datetime.fromtimestamp((h + h0) * 3600, dt.UTC) for h in bv]
+def observation_years(end, longest):
+    first = end - dt.timedelta(days=longest + OFFSET_DAYS)
+    return list(range(first.year - CLIM_YEARS_N, end.year + 1))
+
+
+def window_indices(end_hour, days, step=1):
+    """UTC temperature hours (start,end] or six-hour bin starts [start,end)."""
+    if step not in (1, 6) or days < 1:
+        raise ValueError('Invalid window')
+    return np.arange(end_hour - 24*days, end_hour, step) + int(step == 1)
+
+
+def covered(n, expected):
+    return n * 100 >= BASELINE_COVERAGE_PERCENT * expected
+
+
+def fit_offset(obs, clim, leads, stop, persistence, width=OFFSET_DAYS*24):
+    """Pool training errors over available samples. stop is exclusive.
+    Use unfilled observations here so interpolation cannot see past the cutoff.
+    Climatology is identical at all leads and only needs to be counted once.
+    obs has extra history at the left for persistence.
+    """
+    if stop < width or stop > clim.shape[1]:
+        raise ValueError('Insufficient training history')
+    prefix = obs.shape[1] - clim.shape[1]
+    end = prefix + stop
+    target = obs[:, end-width:end]
+    total = np.zeros(len(obs))
+    count = np.zeros(len(obs), np.int64)
+    lags = [24*(d+1) for d in leads] if persistence else [0]
+    if prefix < max(lags):
+        raise ValueError('Missing lag history')
+    for lag in lags:
+        forecast = obs[:, end-width-lag:end-lag] if lag else clim[:, stop-width:stop]
+        error = forecast - target
+        count += np.isfinite(error).sum(1)
+        total += np.nansum(error, axis=1, dtype=np.float64)
+    return np.divide(total, count, out=np.full(len(obs), np.nan),
+                     where=covered(count, width*len(lags)))[:, None]
+
+
+def event_scores(forecast, observed, valid):
+    # Rate in mm/h, compared in integer millionths to avoid binary boundary drift.
+    scale = 1_000_000
+    fa = (np.rint(forecast * scale) >= round(WET * scale)) & valid
+    ob = (np.rint(observed * scale) >= round(WET * scale)) & valid
+    h = (fa & ob).sum(1).astype(float)
+    m = (~fa & ob).sum(1).astype(float)
+    f = (fa & ~ob).sum(1).astype(float)
+    n = valid.sum(1)
+    cn = n - h - m - f
+    with np.errstate(invalid='ignore', divide='ignore'):
+        # Multiply through by n so degenerate contingency tables stay exact.
+        random_n = (h+m)*(h+f)
+        ets = (h*n-random_n) / ((h+m+f)*n-random_n)
+        hss = 2*(h*cn-m*f) / ((h+m)*(m+cn)+(h+f)*(f+cn))
+        freq = (h+f)/(h+m)
+    return {'ETS': ets, 'HSS': hss, 'FrequencyBias': np.where(h+m > 0, freq, np.nan)}, (
+        (n > 0) & (h+m+f == 0))
+
+
+def build_baselines(out: Path, cache: Path, retrospective=False):
+    meta = json.loads((out / 'meta.json').read_text())
+    ids = [s['id'] for s in meta['stations']]
+    windows, leads = meta['windows'], meta['leads']
+    end = dt.datetime.fromisoformat(meta['period_end']).replace(tzinfo=dt.UTC)
+    years = observation_years(end, max(windows))
+    T, P6, h0 = load_obs(cache, ids, years)
+    hour = int(end.timestamp() // 3600) - h0
+    longest = max(windows)
+    tv = window_indices(hour, longest + OFFSET_DAYS)
+    bv = window_indices(hour, longest, 6)
+    lag = 24*(1+max(leads))
+    raw = t16(T[:, tv[0]-lag:hour+1])
+    filled = fill_gaps(raw, 2)
+    y_t = filled[:, -longest*24:]
+    y_p = P6[:, bv//6]
 
     def clim_hours(times):
-        cols = []
-        for y in clim_years:
-            base = np.array([hix(t.replace(year=y, day=min(t.day, 28) if (t.month == 2 and t.day == 29) else t.day)) for t in times])
-            cols.append(base[:, None] + 24 * np.arange(-15, 16)[None, :])
-        return np.clip(np.concatenate(cols, axis=1), 0, NH - 1)
-    CH_T, CH_P = clim_hours(tv_dt), clim_hours(bv_dt)
-    # temperature with <= 2 h gaps filled (linear, interior only)
-    # recent temperatures (window + 11 days for persistence) as floats, <= 2 h gaps filled
-    r0 = max(0, int(tv[0]) - 24 * (max(L) + 2)); r1 = int(tv[-1]) + 1
-    TF = fill_gaps(t16(T[:, r0:r1]), 2)
-    tf_at = lambda h: TF[:, np.clip(h - r0, 0, r1 - r0 - 1)]
-    pb = lambda h: P6[:, np.clip(h // 6, 0, nb - 1)]
-    vals = np.full((NS, 2, len(vi), len(W), len(L)), np.nan, np.float32)
-    y_t = tf_at(tv); y_p = pb(bv)
-    # climatology forecasts (station chunks keep the sample tensors small)
-    clim_t, crps_ct = clim_stats(T, CH_T, 10, -32768, y_t)
-    clim_p, crps_cp = clim_stats(P6, np.clip(CH_P // 6, 0, nb - 1), 1, np.nan, y_p)
-    log(f'climatology samples done, {time.time() - t0:.0f}s')
-    tvh = np.array([(t - END).total_seconds() / 3600 for t in tv_dt]); bvh = np.array([(t - END).total_seconds() / 3600 for t in bv_dt])
-    for ri in range(2):
-        for d in L:
-            if ri == 0:
-                ft, fp, cr_t, cr_p = clim_t, clim_p, crps_ct, crps_cp
-            else:
-                ft = tf_at(tv - 24 * (d + 1)); fp = pb(bv - 24 * (d + 1))
-                cr_t = np.abs(ft - y_t); cr_p = np.abs(fp - y_p)
-            e_t = ft - y_t; e_p = (fp - y_p) * 24
-            with np.errstate(invalid='ignore'):
-                b180 = np.nanmean(e_t, axis=1, keepdims=True)
-            for wi, w in enumerate(W):
-                lo = -24 * w + 24 * d
-                mt = (tvh > lo)[None, :] & np.isfinite(e_t); mp = (bvh >= lo)[None, :] & np.isfinite(e_p)
-                nt = mt.sum(1); np_ = mp.sum(1)
+        # Previous ten complete years relative to each target, including
+        # training targets across New Year. Wrap +/-15 days within the archive
+        # of complete years instead of clipping or sampling the target year.
+        result = []
+        for h in times:
+            t = dt.datetime.fromtimestamp(int(h+h0)*3600, dt.UTC)
+            start = int(dt.datetime(t.year-CLIM_YEARS_N, 1, 1, tzinfo=dt.UTC).timestamp()//3600)-h0
+            stop = int(dt.datetime(t.year, 1, 1, tzinfo=dt.UTC).timestamp()//3600)-h0
+            day = 28 if (t.month, t.day) == (2, 29) else t.day
+            base = np.array([int(t.replace(year=y, day=day).timestamp()//3600)-h0
+                             for y in range(t.year-CLIM_YEARS_N, t.year)])
+            offsets = base[:, None] + 24*np.arange(-15, 16)
+            result.append(start + (offsets.ravel()-start) % (stop-start))
+        return np.array(result)
+
+    idx = clim_hours(tv)
+    # Earlier training-only targets need the mean but no empirical CRPS.
+    prior = np.empty((len(ids), OFFSET_DAYS*24), np.float32)
+    for i in range(0, len(ids), 12):
+        x = T[i:i+12, idx[:OFFSET_DAYS*24]]
+        ok = x != -32768
+        n = ok.sum(-1)
+        prior[i:i+12] = np.divide(np.where(ok, x, 0).sum(-1), 10*n,
+                                   out=np.full(n.shape, np.nan), where=n >= 10)
+    clim_t, crps_t = clim_stats(T, idx[OFFSET_DAYS*24:], 10, -32768, y_t)
+    clim_p, crps_p = clim_stats(P6, clim_hours(bv)//6, 1, np.nan, y_p)
+    history = np.concatenate([prior, clim_t], axis=1)
+    log('climatology samples done')
+    shape = (len(ids), len(REFS), len(VM), len(windows), len(leads))
+    values = np.full(shape, np.nan, np.float32)
+    counts = np.full(shape, -1, np.int32)
+    flags = np.zeros(shape, np.uint8)
+    for ri, ref in enumerate(REFS):
+        persist = ref == 'Persistence'
+        offsets = {} if retrospective else {
+            w: fit_offset(raw, history, leads, len(tv)-24*w, persist) for w in windows}
+        for d in leads:
+            if not persist and d:
+                for arr in (values, counts, flags):
+                    arr[:, ri, :, :, d] = arr[:, ri, :, :, 0]
+                continue
+            delay = 24*(d+1)
+            ft = filled[:, -longest*24-delay:-delay] if persist else clim_t
+            fp = P6[:, (bv-delay)//6] if persist else clim_p
+            et = ft - y_t
+            ep = (fp-y_p)*24
+            if retrospective:
                 with np.errstate(invalid='ignore', divide='ignore'):
-                    et = np.where(mt, e_t, 0); ep = np.where(mp, e_p, 0)
-                    okt = nt >= 24; okp = np_ >= 8
-                    put = lambda key, v, ok: vals.__setitem__((slice(None), ri, vi[key], wi, d), np.where(ok, v, np.nan))
-                    put(('temperature_2m', 'RMSE'), np.sqrt((et ** 2).sum(1) / nt), okt)
-                    put(('temperature_2m', 'MAE'), np.abs(et).sum(1) / nt, okt)
-                    put(('temperature_2m', 'Bias'), et.sum(1) / nt, okt)
-                    eb = np.where(mt, e_t - b180, 0)
-                    put(('temperature_2m', 'RMSE_bc'), np.sqrt((eb ** 2).sum(1) / nt), okt)
-                    put(('temperature_2m', 'MAE_bc'), np.abs(eb).sum(1) / nt, okt)
-                    mc = mt & np.isfinite(cr_t); put(('temperature_2m', 'CRPS'), np.where(mc, cr_t, 0).sum(1) / mc.sum(1), okt & (mc.sum(1) > 0))
-                    put(('precipitation_surface', 'MAE'), np.abs(ep).sum(1) / np_, okp)
-                    put(('precipitation_surface', 'Bias'), ep.sum(1) / np_, okp)
-                    mc = mp & np.isfinite(cr_p); put(('precipitation_surface', 'CRPS'), np.where(mc, cr_p * 24, 0).sum(1) / mc.sum(1), okp & (mc.sum(1) > 0))
-                    if ri == 1:
-                        fa = (fp >= WET) & mp; ob = (y_p >= WET) & mp
-                        h = (fa & ob).sum(1).astype(float); m = (~fa & ob & mp).sum(1).astype(float); f_ = (fa & ~ob).sum(1).astype(float)
-                        n = np_.astype(float); cn = n - h - m - f_
-                        r = (h + m) * (h + f_) / n; den = h + m + f_ - r
-                        put(('precipitation_surface', 'ETS'), (h - r) / den, okp & (h + m + f_ > 0) & (den != 0))
-                        hd = (h + m) * (m + cn) + (h + f_) * (f_ + cn)
-                        put(('precipitation_surface', 'HSS'), 2 * (h * cn - m * f_) / hd, okp & (hd > 0))
-                        put(('precipitation_surface', 'FrequencyBias'), (h + f_) / (h + m), okp & (h + m > 0))
-                    else:
-                        # climatology is the no-skill reference for rain/no-rain scores
-                        put(('precipitation_surface', 'ETS'), np.zeros(NS), okp)
-                        put(('precipitation_surface', 'HSS'), np.zeros(NS), okp)
-    log(f'baselines scored for {int(np.isfinite(vals[:, 0, vi[("temperature_2m", "RMSE")], -1, 1]).sum())} stations, {time.time() - t0:.0f}s')
-    merge_baselines(out, meta, ids, vals)
-    log(f'baselines merged, {time.time() - t0:.0f}s')
+                    legacy = (np.nansum(et[:, -OFFSET_DAYS*24:], axis=1) /
+                              np.isfinite(et[:, -OFFSET_DAYS*24:]).sum(1))[:, None]
+            for j, w in enumerate(windows):
+                def put(metric, x, n, rain=False, dry=None):
+                    key = ('precipitation_surface' if rain else 'temperature_2m', metric)
+                    ix = (slice(None), ri, VM.index(key), j, d)
+                    good = covered(n, w*(4 if rain else 24))
+                    counts[ix] = n
+                    values[ix] = np.where(good, x, np.nan)
+                    flags[ix] = np.where(~good, LOW_COVERAGE, np.where(np.isfinite(x), 0, UNDEFINED))
+                    if dry is not None:
+                        flags[ix][dry & good] = NO_EVENTS
+
+                def continuous(e, crps, rain):
+                    n = np.isfinite(e).sum(1)
+                    put('MAE', np.nansum(np.abs(e), axis=1)/n, n, rain)
+                    put('Bias', np.nansum(e, axis=1)/n, n, rain)
+                    nc = np.isfinite(crps).sum(1)
+                    put('CRPS', np.nansum(crps, axis=1)/nc, nc, rain)
+                    return n
+
+                t = et[:, -24*w:]
+                p = ep[:, -4*w:]
+                with np.errstate(invalid='ignore', divide='ignore'):
+                    nt = continuous(t, np.abs(t) if persist else crps_t[:, -24*w:], False)
+                    np_ = continuous(p, np.abs(p) if persist else crps_p[:, -4*w:]*24, True)
+                    put('RMSE', np.sqrt(np.nansum(t*t, axis=1)/nt), nt)
+                    corrected = t - (legacy if retrospective else offsets[w])
+                    # Keep the verification count even when training was insufficient.
+                    valid = np.isfinite(corrected).any(1)
+                    for name, score in [('MAE_bc', np.nansum(np.abs(corrected), axis=1)/nt),
+                                        ('RMSE_bc', np.sqrt(np.nansum(corrected**2, axis=1)/nt))]:
+                        put(name, np.where(valid, score, np.nan), nt)
+                if persist:
+                    scores, dry = event_scores(fp[:, -4*w:], y_p[:, -4*w:], np.isfinite(p))
+                    for name, score in scores.items():
+                        put(name, score, np_, True, dry if name in ('ETS', 'HSS') else None)
+                else:
+                    for name in ('ETS', 'HSS'):
+                        put(name, np.zeros(len(ids)), np_, True)
+    meta['baseline_offset'] = 'retrospective_per_lead' if retrospective else 'prior_180d_pooled'
+    with np.load(cache / 'scores_arrays.npz') as z:
+        if (z['digest'].item() != meta['statistics_sha256'] or z['ids'].tolist() != ids
+                or z['models'].tolist() != meta['models']):
+            raise ValueError('Cached scores do not match metadata')
+        arrays = [np.concatenate([z[k], a.reshape(len(ids), len(REFS), -1)], axis=1)
+                  for k, a in zip(('values', 'counts', 'flags'), (values, counts, flags))]
+    publish(out, meta, meta['models'] + REFS, *arrays)
+    log('baselines merged')
 
 
 def fill_gaps(T, limit):
@@ -395,34 +566,6 @@ def fill_gaps(T, limit):
     return F
 
 
-def merge_baselines(out: Path, meta, ids, vals):
-    state = {s['id']: s['state'] for s in meta['stations']}
-    S = json.load(open(out / 'states.json'))
-    groups = {'US': [i for i, s in enumerate(ids) if state.get(s)]}
-    for i, s in enumerate(ids):
-        if state.get(s): groups.setdefault(state[s], []).append(i)
-    for g, idx in groups.items():
-        if g not in S: continue
-        with np.errstate(invalid='ignore'):
-            mean = np.nanmean(vals[idx], axis=0)
-        for r, name in enumerate(REFS):
-            flat = mean[r].reshape(-1)
-            if np.isfinite(flat).any(): S[g][name] = [rnd(x) for x in flat]
-    write_json(out / 'states.json', S)
-    pos = {s: i for i, s in enumerate(ids)}
-    for f in sorted((out / 'st').glob('*.json')):
-        d = json.load(open(f)); fw = d['windows']; W = meta['windows']
-        wi = [W.index(w) for w in fw]
-        scale_cell = np.repeat(np.array(d['scale'], float), len(fw) * len(d['leads']))
-        for sid in d['s']:
-            k = pos.get(sid)
-            if k is None: continue
-            for r, name in enumerate(REFS):
-                arr = vals[k, r][:, wi, :].reshape(-1).astype(np.float64)
-                if np.isfinite(arr).any(): d['s'][sid][name] = encode(arr, scale_cell)
-        write_json(f, d)
-
-
 # ---------------------------------------------------------------- case studies
 def build_case(case_id: str, out: Path):
     import case_study
@@ -436,11 +579,12 @@ def main():
     ap.add_argument('--out', type=Path, default=Path('dist/data'))
     ap.add_argument('--cache', type=Path, default=Path('.cache'))
     ap.add_argument('--refresh-years', type=int, nargs='*')
+    ap.add_argument('--retrospective-offset', action='store_true', help='Reproduce legacy per-lead, in-window offsets')
     a = ap.parse_args()
     a.out.mkdir(parents=True, exist_ok=True); a.cache.mkdir(parents=True, exist_ok=True)
-    if a.step in ('all', 'scores'): build_scores(a.out, a.cache)
+    if a.step in ('all', 'scores'): build_scores(a.out, a.cache, intermediate=a.step == 'all')
     if a.step in ('all', 'obs'): update_obs(a.out, a.cache, a.refresh_years)
-    if a.step in ('all', 'baselines'): build_baselines(a.out, a.cache)
+    if a.step in ('all', 'baselines'): build_baselines(a.out, a.cache, a.retrospective_offset)
     if a.step == 'case': build_case(a.case_id, a.out)
 
 

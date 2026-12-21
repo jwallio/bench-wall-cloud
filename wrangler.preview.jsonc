@@ -1,0 +1,10 @@
+// Separate static Worker for preview checks. No production routes or bindings.
+{
+  "name": "bench-wall-cloud-preview",
+  "compatibility_date": "2026-11-26",
+  "assets": { "directory": "./dist" },
+  "workers_dev": false,
+  "preview_urls": true,
+  "previews": {},
+  "routes": []
+}
