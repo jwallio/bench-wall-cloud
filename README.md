@@ -12,6 +12,8 @@ persistence baselines, station maps for every state, and gridded storm case stud
 The site is static files on Cloudflare (Workers static assets). A GitHub Actions job rebuilds the data every
 morning and deploys it.
 
+The [redesign review](docs/redesign-review.md) records the frozen station replay, differences from the example scores and the commands for checking the dashboard. The [methodology](site/methodology/index.html) explains how the main ranking, question panels and detailed scorecard select airports.
+
 ## How it works
 
 ```
