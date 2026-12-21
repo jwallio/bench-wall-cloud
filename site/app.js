@@ -9,7 +9,7 @@ const REG={};for(const[k,n]of Object.entries(ST))REG[k]={id:k,name:n,abbr:k.toUp
 REG.us={id:'us',name:'the U.S.',label:'United States',conus:1};
 const AB2FIPS={AL:'01',AK:'02',AZ:'04',AR:'05',CA:'06',CO:'08',CT:'09',DE:'10',DC:'11',FL:'12',GA:'13',HI:'15',ID:'16',IL:'17',IN:'18',IA:'19',KS:'20',KY:'21',LA:'22',ME:'23',MD:'24',MA:'25',MI:'26',MN:'27',MS:'28',MO:'29',MT:'30',NE:'31',NV:'32',NH:'33',NJ:'34',NM:'35',NY:'36',NC:'37',ND:'38',OH:'39',OK:'40',OR:'41',PA:'42',RI:'44',SC:'45',SD:'46',TN:'47',TX:'48',UT:'49',VT:'50',VA:'51',WA:'53',WV:'54',WI:'55',WY:'56',PR:'72'};
 const FIPS2AB=Object.fromEntries(Object.entries(AB2FIPS).map(([a,f])=>[f,a]));
-const TIERS={raw:'Raw single runs', ensemble:'Ensembles', station:'Station-trained'};
+const TIERS={raw:'Raw single runs', ensemble:'Ensembles', station:'Station-trained',all:'All forecasts'};
 const prior=()=>['RMSE_prior','RMSE_recent','RMSE_pool'].includes(S.m);
 const corrected=()=>prior()||S.m.endsWith('_bc');
 const isChance=()=>['ETS','HSS'].includes(S.m);
@@ -23,12 +23,12 @@ function configureModels(meta) {
     if(!item?.enabled)return false;
     if(item.reference)return !corrected();
     if(S.m.startsWith('CRPS') && item.category!=='Ensemble')return false;
-    return item.tier===S.tier;
+    return S.tier==='all'||item.tier===S.tier;
   });
   MS=current.map((id,i)=>{
     const item=meta.registry[id],ens=item.tier==='ensemble';
     return {id,s:item.label,c:item.reference?'--mute':styles[i%styles.length],
-      d:item.reference?(id==='Persistence'?'9 4':'2 4'):ens?'6 3':'',base:item.reference,ens,kind:item.category};
+      d:item.reference?(id==='Persistence'?'9 4':'2 4'):ens?'7 5':item.tier==='station'?'2 4':'',base:item.reference,ens,kind:item.category};
   });
   MSI=Object.fromEntries(MS.map(m=>[m.id,m]));
   S.shown=new Set(current);
@@ -62,7 +62,7 @@ precipitation_surface:[
  ['CRPS',2,'Ensemble rain accuracy','Scores the spread of ensemble rain forecasts against what fell. For single-run models it equals MAE.','0 is perfect; lower is better.','Use when comparing ensembles as probability forecasts of rain amount.']]};
 const gfor=(v,m)=>(GUIDE[v]||[]).find(g=>g[0]===m);
 const VARL={temperature_2m:'2-m temperature',precipitation_surface:'precipitation'};
-const S={tier:'raw',lmode:'abs',region:'us',_st:null,v:'temperature_2m',m:'RMSE',w:90,lead:1,units:'si',ref:'NOAA GFS',mapModel:'NOAA GFS',station:null,shown:new Set(),hover:null,group:'all',scmode:'score'};
+const S={tier:'raw',lmode:'abs',region:'us',_st:null,v:'temperature_2m',m:'MAE',w:90,lead:1,units:'us',ref:'NOAA GFS',mapModel:'NOAA GFS',station:null,shown:new Set(),hover:null,group:'all',scmode:'score'};
 let META,STATES,NC={},R=null,VM,W,L;const STC={};const hasSt=()=>!!(R&&!R.conus&&Object.keys(NC).length);
 
 /* ---------- data access ---------- */
@@ -111,7 +111,7 @@ async function leadFile(start){
      const raw=await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).json();
      return Verify.check(raw,META,start);
    }).catch(error=>{leadFiles.delete(start);throw error});
-   if(leadFiles.size>=8)leadFiles.delete(leadFiles.keys().next().value);
+   if(leadFiles.size>=13)leadFiles.delete(leadFiles.keys().next().value);
    leadFiles.set(start,promise);
  }
  return leadFiles.get(start);
@@ -122,10 +122,19 @@ function regionData(file,sc){
    (sc.kind==='us'||(sc.kind==='station'?s.id===S.station:ids?ids.has(s.id):s.state===sc.abbr))?[i]:[]);
  return Verify.data(file,META,support(sc),indices,sc.kind==='us');
 }
+let mainData,footprint;
+function fileFor(v,m,w){
+ const i=VM.findIndex(([x,y])=>x===v&&y===m);
+ if(i<0||!W.includes(w))throw Error('Unknown score');
+ return leadFile((i*W.length+W.indexOf(w))*L.length);
+}
 async function prepare(sc){
- const token=++revision,file=await leadFile(cellIndex(0));
+ const token=++revision;
+ const [file,amount]=await Promise.all([leadFile(cellIndex(0)),S.m==='FrequencyBias'?fileFor(S.v,'MAE',S.w):null]);
  if(token!==revision||!R)return false;
  dataset=regionData(file,sc);
+ mainData=Verify.data(file,META,null,dataset.indices,dataset.national);
+ footprint=amount?Verify.data(amount,META,null,dataset.indices,dataset.national):mainData;
  const ids=models(sc).map(m=>m.id);
  if(skillable())ids.push('Climatology');
  fixed=Verify.cohort(dataset,ids);
@@ -335,39 +344,14 @@ function domain(sc,id,i=S.lead){
  const extra=['AK','HI','PR'].filter(a=>outside[a][j][k]>0);
  return extra.length?'U.S. sample including '+extra.join(' and '):'CONUS';
 }
-function decision(sc,rows) {
- if(rows.length<2)return {title:rows.length?'One eligible forecast':'No eligible forecasts'};
- const [first,second]=rows;
- const pair=sc.kind!=='station'?paired(sc,first.m.id,second.m.id,S.lead):null;
- const clear=pair?.direction===-1 && dist(first.value)<dist(second.value);
- if(clear)return {title:first.m.s+' leads '+second.m.s,pair};
- return {title:'Too close to call',pair,contenders:rows.filter((r,i)=>i<2||sc.kind==='station'||
-   paired(sc,first.m.id,r.m.id,S.lead)?.direction!==-1).map(r=>r.m.s)};
-}
 function renderHead(){
- const sc=scope(), rows=models(sc).filter(m=>!m.base).map(m=>({
-   m,value:series(sc.obj,m.id)[S.lead],c:coverage(sc,m.id),eligible:rankable(sc,m.id,S.lead)
- })).filter(r=>Number.isFinite(r.value));
- const eligible=rows.filter(r=>r.eligible).sort((a,b)=>dist(a.value)-dist(b.value));
- const result=decision(sc,eligible), pair=result.pair;
- const first=eligible[0], area=domain(sc,first?.m.id);
- $('#title').textContent=result.title;
- $('#subtitle').textContent=[area,TIERS[S.tier],VARL[S.v],MET[S.m].l,'Day '+S.lead,S.w+' days'].join(' · ');
- const explanation=result.contenders?'Contenders · '+result.contenders.join(', ')+'.':
-   pair?'Consistent advantage across '+unitText(pair)+' ('+countText(pair)+').':
-   'At least two eligible forecasts are needed for a comparison.';
- $('#finding').title=pair?sampleText(pair)+' · runner-up '+num(pair.referenceSamples)+' samples':'';
- $('#finding').textContent=explanation+(pair&&first.c.n!==pair.n?' The pair shares more stations than the full ranking.':'')+(sc.kind==='station'?' One station cannot establish geographic consistency.':'');
- $('#tiernote').textContent=prior()?
-  'Out-of-sample by valid time · '+((S.m==='RMSE_recent'?META.recent_windows[S.w]:180)-S.w)+' prior days · '+(S.m==='RMSE_pool'?'pooled across leads':'separate offset for each lead')+'. At least 50% of expected prior samples required. MAE cannot be corrected from summaries.':
-  corrected()?
-  'Retrospective model offsets pool 180 days across leads and can include observations being scored. Bench fits baseline offsets on earlier observations only, so these baselines are excluded here.':
-  S.tier==='station'?'WeatherNext 3 uses a station-trained prediction head on a 0.05° grid. These are ensemble means.':
-  S.tier==='ensemble'?(S.m==='CRPS'?'Only products with individual members can supply CRPS.':'Scores use the ensemble mean. Choose CRPS to evaluate the full distribution.'):
-  'Single-run forecasts at the nearest grid point. Shared stations can still have different observation times.';
- $('#figs').innerHTML=[...eligible,...rows.filter(r=>!r.eligible)].map(({m,value,c,eligible})=>
-   `<div class="fig1" title="${esc(sampleText(c))}"><span>${swatch(m)} ${esc(modelLabel(m))}</span><b>${fmt(value)}${unit()}</b><small>${esc(m.kind)} · n=${num(c.n)}</small>${eligible?'':`<small>Partial coverage — not ranked${sc.kind==='us'?' · '+domain(sc,m.id):''}</small>`}</div>`
- ).join('');
+ const token=revision,sc=scope();
+ Dashboard.render({...S,meta:META,scope:sc,metrics:MET,ds:mainData,footprint,screened:dataset,
+   read:async(v,m,screen=false)=>{
+     const file=await fileFor(v,m,S.w);
+     if(token!==revision)return null;
+     return Verify.data(file,META,screen?support(sc):null,dataset.indices,dataset.national);
+   },current:()=>token===revision});
 }
 function fillGroups(){const gs=groupsFor();$('#groupwrap').style.display=gs.length?'':'none';if(!gs.find(g=>g.k===S.group))S.group='all';
  $('#group').innerHTML=`<option value="all">All stations</option>`+gs.map(g=>`<option value="${g.k}"${g.k===S.group?' selected':''}>${esc(g.l)} · ${g.ids.length}</option>`).join('')}
@@ -513,14 +497,15 @@ function drawLine(host){const c=host._c,svg=host.querySelector('svg');if(!c)retu
 function readURL(){const q=new URLSearchParams(location.search),h=location.hash.slice(1);let d=(q.get('d')||h||'').toLowerCase();if(d==='conus')d='us';
  if(REG[d])S.region=d;const v=q.get('v');if(v)S.v=v==='p'?'precipitation_surface':'temperature_2m';
  const m=q.get('m');if(m&&VM.some(([x,y])=>x===S.v&&y===m))S.m=m;else if(!VM.some(([x,y])=>x===S.v&&y===S.m))S.m=S.v==='temperature_2m'?'RMSE':'ETS';
- const w=+q.get('w');if(W.includes(w))S.w=w;const l=q.get('l');if(l!==null&&L.includes(+l))S.lead=+l;if(q.get('u')==='us')S.units='us';
+ const w=+q.get('w');if(W.includes(w))S.w=w;const l=q.get('l');if(l!==null&&L.includes(+l))S.lead=+l;let saved;try{saved=localStorage.getItem('bench-units')}catch{}
+ S.units=(q.get('u')||saved)==='si'?'si':'us';
  S.tier=Object.hasOwn(TIERS,q.get('tier'))?q.get('tier'):'raw';
  if(S.m.startsWith('CRPS'))S.tier='ensemble';
  if(S.tier==='station'&&S.v!=='temperature_2m')S.tier='raw';
  configureModels(META);
  const mm=q.get('mm');if(mm&&MSI[mm])S.mapModel=mm;const ref=q.get('ref');if(ref&&MSI[ref])S.ref=ref;if(q.get('g'))S.group=q.get('g');S._st=q.get('st')}
 function writeURL(){try{const q=new URLSearchParams();q.set('d',S.region);q.set('tier',S.tier);q.set('v',S.v==='precipitation_surface'?'p':'t');q.set('m',S.m);q.set('w',S.w);q.set('l',S.lead);
- if(S.units!=='si')q.set('u',S.units);if(S.mapModel!=='NOAA GFS')q.set('mm',S.mapModel);if(S.ref!=='NOAA GFS')q.set('ref',S.ref);if(S.group!=='all')q.set('g',S.group);if(S.station)q.set('st',S.station);
+ q.set('u',S.units);if(S.mapModel!=='NOAA GFS')q.set('mm',S.mapModel);if(S.ref!=='NOAA GFS')q.set('ref',S.ref);if(S.group!=='all')q.set('g',S.group);if(S.station)q.set('st',S.station);
  const u='?'+q.toString();if(location.search!==u)history.replaceState(null,'',u)}catch(e){}}
 function scorecardCSV(){
  const sc=scope(),ms=models(sc).filter(m=>fixed.rows[m.id]),ref=ms.find(m=>m.id===S.ref)||ms[0];
@@ -540,31 +525,35 @@ function viewSummary(){
    const mode=a.dataset.mode||'offset';
    const param=new URLSearchParams({mode,area:S.region.toUpperCase(),day:S.lead,days:S.w,
      field:S.v==='precipitation_surface'?'rain':S.m.startsWith('MAE')?'mae':'temp'});
-   if(mode==='difficulty')param.set('choice',S.tier);
+   param.set('u',S.units);if(mode==='difficulty')param.set('choice',S.tier==='all'?'raw':S.tier);
    if(mode==='offset'&&(prior()||S.m==='RMSE_bc'))param.set('fit',S.m);
    if(mode==='offset'&&MSI[S.mapModel]&&!MSI[S.mapModel].base)param.set('choice',S.mapModel);
    a.href='experiments/?'+param;
  }
- const r=REG[S.region];$('#viewsum').textContent=[r?(r.conus?'United States':r.name):'',S.v==='temperature_2m'?'temperature':'precipitation',MET[S.m].l,`last ${S.w} days`,`day ${S.lead}`].join(', ')}
+}
 /* ---------- controls ---------- */
 async function renderAll(){
  if(!META||!R)return;
- fillGroups();renderGuide();
- $('main').inert=true;$('#figs').innerHTML='';$('#title').textContent='Matching stations…';
+ fillGroups();
+ $('main').inert=true;$('#stat').hidden=true;$('#title').textContent='Matching stations…';
  $('#finding').textContent='';$('#subtitle').textContent='';
  try{if(!await prepare(scope()))return}
  catch(e){$('main').hidden=true;$('#title').textContent='Station data unavailable. Reload to retry.';console.error(e);return}
  $('main').hidden=false;$('main').inert=false;renderHead();drawMap();renderFocus();renderScores();renderStrip();renderDeep();renderCase();writeURL();viewSummary()}
-function setLead(i){S.lead=i;$$('#lead button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.i===i));renderAll()}
+function setLead(i){S.lead=i;$('#drawerDay').value=i;$$('#lead button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.i===i));renderAll()}
 function fillMetric(){const have=new Set(VM.filter(([v])=>v===S.v).map(([,m])=>m)),g=GUIDE[S.v].filter(x=>have.has(x[0]));if(!have.has(S.m))S.m=g[0][0];
  const opt=x=>`<option value="${x[0]}"${x[0]===S.m?' selected':''}>${esc(MET[x[0]].l)}${x[0].includes('_')?'':' · '+esc(x[2])}</option>`;
  $('#metric').innerHTML=`<optgroup label="Recommended">${g.filter(x=>x[1]===1).map(opt).join('')}</optgroup><optgroup label="For specific questions">${g.filter(x=>x[1]===2).map(opt).join('')}</optgroup>`}
-function renderGuide(){const g=gfor(S.v,S.m);$('#mhelp').innerHTML=g?`<b>${esc(MET[S.m].l)}:</b> ${esc(g[3])} ${esc(g[4])} <button class="lnk" id="tog">How to choose a score</button>`:'';
- const t=$('#tog');if(t)t.onclick=()=>$('#scores').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
- $('#guidetitle').textContent=`Choosing a ${VARL[S.v]} score`;
- const card=x=>`<button class="gc${x[0]===S.m?' on':''}" data-m="${x[0]}" aria-pressed="${x[0]===S.m}"><b>${esc(MET[x[0]].l)}</b><span class="tag">${x[1]===1?'Recommended':'Situational'}</span><span class="q">${esc(x[2])}</span><span>${esc(x[3])}</span><span class="r">${esc(x[4])}</span><span class="u">${esc(x[5])}</span></button>`;
- $('#guide').innerHTML=GUIDE[S.v].filter(([id])=>VM.some(([v,m])=>v===S.v&&m===id)).map(card).join('');
- $('#guide').onclick=e=>{const b=e.target.closest('button.gc');if(!b)return;S.m=b.dataset.m;refreshCatalogue();renderAll()}}
+function choose(v,m){
+ S.v=v;S.m=m;
+ $('#var button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===v));
+ refreshCatalogue();renderAll();
+}
+function changeTier(tier){
+ S.tier=tier;
+ if(tier!=='ensemble'&&S.m.startsWith('CRPS'))S.m=S.v==='temperature_2m'?'MAE':'ETS';
+ refreshCatalogue();renderAll();
+}
 function refreshCatalogue(){
  if(S.m.startsWith('CRPS'))S.tier='ensemble';
  if(S.v==='precipitation_surface'&&S.tier==='station')S.tier='raw';
@@ -578,6 +567,10 @@ function refreshCatalogue(){
  configureModels(META);
  fillMetric();
  $('#tier').value=S.tier;
+ $('#classes button').forEach(b=>{
+   b.disabled=b.dataset.tier==='station'&&S.v!=='temperature_2m';
+   b.setAttribute('aria-pressed',b.dataset.tier===S.tier);
+ });
  $('#tier option[value=station]').disabled=S.v!=='temperature_2m';
  $('#chips').innerHTML=MS.map(m=>`<button class="chip" data-id="${esc(m.id)}" aria-pressed="true" title="${esc(m.kind)}">${swatch(m)}${esc(modelLabel(m))}</button>`).join('');
  $('#mapmodel').innerHTML=MS.map(m=>`<option value="${esc(m.id)}"${m.id===S.mapModel?' selected':''}>${esc(modelLabel(m))}</option>`).join('');
@@ -605,23 +598,25 @@ function wire(){
  $('#win').innerHTML=W.map(w=>`<button data-w="${w}" aria-pressed="${w===S.w}">${w}d</button>`).join('');
  $('#lead').innerHTML=L.map(d=>`<button data-i="${d}" aria-pressed="${d===S.lead}">${d}</button>`).join('');
  refreshCatalogue();
- $('#tier').onchange=e=>{
-   S.tier=e.target.value;
-   if(S.tier!=='ensemble'&&S.m.startsWith('CRPS'))S.m=S.v==='temperature_2m'?'RMSE':'MAE';
-   refreshCatalogue();renderAll();
- };
- $('#var').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.v=b.dataset.v;$$('#var button').forEach(x=>x.setAttribute('aria-pressed',x===b));if(S.v==='precipitation_surface'&&S.m==='RMSE')S.m='ETS';refreshCatalogue();renderAll()};
+ $('#drawerDay').innerHTML=L.map(d=>`<option value="${d}">Day ${d}</option>`).join('');
+ $('#drawerDay').value=S.lead;$('#drawerDay').onchange=e=>setLead(+e.target.value);
+ $('#tier').onchange=e=>changeTier(e.target.value);
+ $('#classes').onclick=e=>{const b=e.target.closest('button');if(b)changeTier(b.dataset.tier)};
+ $('#var').onclick=e=>{const b=e.target.closest('button');if(b)choose(b.dataset.v,b.dataset.v==='temperature_2m'?'MAE':'ETS')};
+ Dashboard.wire({choose,region:setRegion});
  $('#metric').onchange=e=>{S.m=e.target.value;refreshCatalogue();renderAll()};
  $('#win').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.w=+b.dataset.w;$$('#win button').forEach(x=>x.setAttribute('aria-pressed',x===b));renderAll()};
  $('#lead').onclick=e=>{const b=e.target.closest('button');if(b)setLead(+b.dataset.i)};
- $('#units').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.units=b.dataset.u;$$('#units button').forEach(x=>x.setAttribute('aria-pressed',x===b));renderAll()};
+ $('#units').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.units=b.dataset.u;try{localStorage.setItem("bench-units",S.units)}catch{}$$('#units button').forEach(x=>x.setAttribute('aria-pressed',x===b));renderAll()};
  $('#chips').onclick=e=>{const b=e.target.closest('button');if(!b)return;const id=b.dataset.id;S.shown.has(id)?S.shown.delete(id):S.shown.add(id);b.setAttribute('aria-pressed',S.shown.has(id));renderAll()};
  $('#mapmodel').onchange=e=>{S.mapModel=e.target.value;drawMap();writeURL()};
  $('#casepick').onchange=async e=>{CASE=await loadCase(e.target.value);$('#casewall').dataset.id='';renderCase()};
  $('#share').onclick=async()=>{writeURL();const b=$('#share');try{await navigator.clipboard.writeText(location.href);b.textContent='Link copied'}catch(e){b.textContent='Copy the address bar'}setTimeout(()=>b.textContent='Copy link',2000)};
  $('#csv').onclick=()=>download(`bench-${S.region}-${S.v==='temperature_2m'?'t2m':'precip'}-${S.m}-${S.w}d.csv`,scorecardCSV());
  $('#ref').onchange=e=>{S.ref=e.target.value;renderScores();renderDeep();writeURL()};
- $('#viewbtn').onclick=()=>{const b=$('#bar'),o=!b.classList.contains('open');b.classList.toggle('open',o);$('#viewbtn').setAttribute('aria-expanded',o);$('.vb2').textContent=o?'Done':'Change'};
+ $('#viewbtn').onclick=()=>$('#drawer').showModal();
+ $('#drawer [data-close]').onclick=()=>$('#drawer').close();
+ $('#drawer').onclick=e=>{if(e.target===$('#drawer')&&e.clientX<$('#drawer').getBoundingClientRect().left)$('#drawer').close()};
  $('#casemode').onclick=e=>{const b=e.target.closest('button');if(!b)return;caseMode=b.dataset.c;$$('#casemode button').forEach(x=>x.setAttribute('aria-pressed',x===b));drawCase()};
  $('#scmode').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.scmode=b.dataset.s;$$('#scmode button').forEach(x=>x.setAttribute('aria-pressed',x===b));renderScores()};
  $('#group').onchange=e=>{S.group=e.target.value;S.station=null;renderAll()};
@@ -652,7 +647,6 @@ let raf=0;const ro=new ResizeObserver(()=>{cancelAnimationFrame(raf);raf=request
 const redraw=()=>renderAll();new MutationObserver(redraw).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});matchMedia('(prefers-color-scheme: dark)').addEventListener('change',redraw);
 addEventListener('hashchange',()=>{const h=location.hash.slice(1).toLowerCase();if(REG[h]&&h!==S.region)setRegion(h)});
 Promise.all(['meta','states'].map(n=>fetch(`data/${n}.json`).then(r=>{if(!r.ok)throw new Error(n);return r.json()}))).then(([m,s])=>{META=m;STATES=s;VM=m.vm;W=m.windows;L=m.leads;for(const st of m.stations)STI[st.id]=st;
- readURL();wire();const fd=new Date(m.period_end+'T12:00:00Z').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
- $('#fresh').textContent=`Verified through ${fd}`;
+ readURL();wire();
  if(S._st)S.station=S._st;setRegion(S.region,!!S._st)}).catch(()=>{$('#title').textContent='The score files did not load';$('#subtitle').textContent='Reload the page to try again.'});
 }

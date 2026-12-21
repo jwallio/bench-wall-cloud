@@ -3,16 +3,16 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const root = process.argv[2] || '.cache/offset/data';
-const code = fs.readFileSync('site/app.js', 'utf8');
+const code = ['dashboard','app'].map(f=>fs.readFileSync('site/'+f+'.js','utf8')).join('\n');
 const dom = new Map();
 const element = id => {
   if (!dom.has(id)) dom.set(id, {style:{}, querySelector:()=>({}), clientWidth:0});
   return dom.get(id);
 };
 const context = {
-  Response, DecompressionStream, assert, console,Verify:require('../site/verification.js'),
+  BenchData:require("../site/bench-data.js"), Response, DecompressionStream, assert, console,Verify:require('../site/verification.js'),
   fetch: async url => new Response(fs.readFileSync(root+'/'+url.replace(/^data\//,''))),
-  document:{querySelector:element,createElement:element,body:{appendChild(){}}},
+  document:{getElementById:id=>element("#"+id),querySelector:element,createElement:element,body:{appendChild(){}}},
   ResizeObserver:class{observe(){}},
 };
 const checks = `
@@ -21,7 +21,8 @@ const checks = `
  STATES = await (await fetch('data/states.json')).json();
  VM=META.vm; W=META.windows; L=META.leads;
  assert.throws(()=>configureModels({...META,schema:2}),/version 5/);
- configureModels(META);
+ assert.equal(S.m,'MAE');assert.equal(S.units,'us');
+ S.m='RMSE';S.units='si';configureModels(META);
  assert.equal(Object.keys(META.registry).filter(n=>n.includes('WeatherNext 3')).length,4);
  assert(!MS.some(m=>m.ens||m.id.includes('WeatherNext 3')));
  for(const st of META.stations) STI[st.id]=st;
@@ -50,10 +51,8 @@ const checks = `
  assert($('#scnote').textContent.includes('2,211 stations'));
  assert($('#sclegend').textContent.includes('consistent advantage'));
  assert($('#finding').textContent.includes('Consistent advantage across 48 states'));
- const aifs=MSI['ECMWF AIFS Single'],rrfs=MSI['NOAA RRFS, virtual'];
- const tie=decision(scope(),[{m:aifs,value:1},{m:rrfs,value:1}]);
- assert.equal(tie.title,'Too close to call');
- assert.equal(tie.contenders.length,2);
+ assert($('#board').innerHTML.includes('AIFS Single'));
+ assert($('#plotMeta').textContent.includes('2,289 airports'));
  const oldDigest=META.statistics_sha256;
  META.statistics_sha256='different';
  await assert.rejects(loadSupport('NC'),/Mismatched/);
@@ -61,14 +60,14 @@ const checks = `
  S.tier='station'; configureModels(META); await prepare(scope()); renderScores(); renderHead();
  assert.equal(MS.filter(m=>!m.base).length,2);
  assert(MS.filter(m=>!m.base).every(m=>m.kind==='Station-trained mean'));
- assert($('#subtitle').textContent.includes('including AK and HI'));
- assert($('#figs').innerHTML.includes('2,545'));
+ assert($('#subtitle').textContent.includes('United States'));
+ assert($('#plotMeta').textContent.includes('2,289 airports'));
  S.tier='ensemble'; S.m='CRPS'; configureModels(META);
  assert(MS.some(m=>m.id.includes('WeatherNext 2')));
  assert(!MS.some(m=>m.id.includes('WeatherNext 3')));
  S.m='RMSE_bc'; configureModels(META);await prepare(scope());renderHead();
  assert(MS.every(m=>!m.base)); assert(!skillable());
- assert($('#tiernote').textContent.includes('earlier observations'));
+ assert($('#tiernote').textContent.includes('scored window'));
  S.tier='raw'; S.m='RMSE'; S.ref=g; configureModels(META);
  S.region='nc'; R=REG.nc; NC=await loadStations('NC');
  await prepare(scope());assert(Number.isFinite(skillSeries(scope().obj,g)[1]));
@@ -99,7 +98,7 @@ const checks = `
  S.group='pied';await prepare(scope());
  assert(paired(scope(),g,p,6).n>0);
  assert(Number.isFinite(skillSeries(scope().obj,g)[6]));
- S.station='RDU';await prepare(scope());renderHead();assert($('#title').textContent.includes('Too close to call'));
+ S.station='RDU';await prepare(scope());renderHead();assert($('#title').textContent.includes('too close to call'));
  assert(Number.isFinite(skillSeries(scope().obj,g)[6]));
  renderScores(); renderHead();
  S.station=null; S.group='all'; S.v='precipitation_surface'; S.m='ETS'; S.lead=5;await prepare(scope());

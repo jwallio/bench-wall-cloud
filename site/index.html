@@ -139,30 +139,48 @@ td small,#hz small{display:block;font-size:11px;line-height:1.3;opacity:.9}
  .bar.open{max-height:80dvh;overflow-y:auto}.herotop{gap:6px 12px}.fresh{margin:0}.methodLink{margin-left:auto}
  #sc td:first-child{max-width:128px;white-space:normal;font-size:13px}.fig1 b{white-space:normal}}
 .studies{display:flex;flex-wrap:wrap;gap:8px 24px;font-size:15px;padding-block:14px;border-bottom:1px solid var(--line)}
-</style></head><body>
-<header class="hero">
-<div class="band herotop"><span class="bname">Model Verification Bench</span><span class="fresh" id="fresh"></span><a id="experiments" href="experiments/">Experiments ↗</a><a class="methodLink" href="methodology/">Methodology ↗</a></div>
-<div class="band heromain">
-<p class="sub" id="subtitle"></p>
-<h1 id="title">Loading scores…</h1>
-<p id="finding" aria-live="polite"></p>
-<p class="mhelp" id="mhelp" hidden></p>
-<div class="figs" id="figs"></div>
-</div>
+</style><link rel="stylesheet" href="theme.css"><script src="theme.js"></script>
+<link rel="stylesheet" href="dashboard.css">
+</head><body>
+<header class="band" id="desk">
+ <div class="mast"><div><strong>Model Verification Bench</strong><p id="subtitle"></p></div>
+ <button id="viewbtn" aria-haspopup="dialog" aria-controls="drawer">Change view</button></div>
+ <div class="verdict"><div>
+  <div class="classTabs" id="classes" role="group" aria-label="Forecast class">
+   <button data-tier="raw" aria-pressed="true">Single</button><button data-tier="ensemble" aria-pressed="false">Ensemble</button><button data-tier="station" aria-pressed="false">Station</button><button data-tier="all" aria-pressed="false">All</button>
+  </div>
+  <h1 id="title" aria-live="polite">Loading scores…</h1><p id="finding"></p><p id="tiernote" class="fine warning"></p>
+ </div><div id="stat" hidden></div></div>
 </header>
-<div class="bar" id="bar"><button class="viewbtn" id="viewbtn" aria-expanded="false" aria-controls="ctls"><span id="viewsum">Change view</span><span class="vb2">Change</span></button><div class="band" id="ctls">
-<label class="ctl">Forecast class<select id="tier"><option value="raw">Raw single runs</option><option value="ensemble">Ensembles</option><option value="station">Station-trained</option></select></label>
-<label class="ctl">Domain<select id="region"></select></label>
-<div class="ctl">Variable<div class="seg" id="var"><button data-v="temperature_2m" aria-pressed="true">2-m temperature</button><button data-v="precipitation_surface" aria-pressed="false">Precipitation</button></div></div>
-<label class="ctl metric-ctl">Metric<select id="metric"></select></label>
-<div class="ctl">Last<div class="seg" id="win"></div></div>
-<div class="ctl">Lead day<div class="seg" id="lead"></div></div>
-<div class="ctl">Units<div class="seg" id="units"><button data-u="si" aria-pressed="true">°C · mm</button><button data-u="us" aria-pressed="false">°F · in</button></div></div>
+<dialog id="drawer" aria-labelledby="changeTitle">
+<div class="sectionHead"><h2 id="changeTitle">Change view</h2><button data-close autofocus>Done</button></div>
+<div id="ctls">
+<label class="ctl">Forecast class<select id="tier"><option value="raw">Single runs</option><option value="ensemble">Ensembles</option><option value="station">Station-trained</option><option value="all">All forecasts</option></select></label>
+<label class="ctl">Region<select id="region"></select></label>
+<div class="ctl">Variable<div class="seg" id="var"><button data-v="temperature_2m">Temperature</button><button data-v="precipitation_surface">Precipitation</button></div></div>
+<label class="ctl metric-ctl">Score<select id="metric"></select></label>
+<div class="ctl">Verification window<div class="seg" id="win"></div></div>
+<label class="ctl">Lead day<select id="drawerDay"></select></label>
+<div class="ctl">Units<div class="seg" id="units"><button data-u="us">°F · in</button><button data-u="si">°C · mm</button></div></div>
 <div class="ctl">Models<div class="chips" id="chips"></div></div>
-</div></div>
+</div>
+<footer><a id="experiments" href="experiments/">Experiments</a><a href="methodology/">Methodology</a></footer>
+</dialog>
 <main>
-<div class="band context"><span id="tiernote"></span> <a href="methodology/">How scoring works</a></div>
-<nav class="band studies" aria-label="Forecast experiments"><b>Explore the errors</b><a data-mode="offset" href="experiments/">Systematic error</a><a data-mode="difficulty" href="experiments/?mode=difficulty">Station difficulty &amp; rankings</a><a data-mode="pair" href="experiments/?mode=pair">Paired models</a><a data-mode="ensemble" href="experiments/?mode=ensemble">Ensemble value</a></nav>
+<div class="band overview">
+ <div class="duo">
+  <article id="board" aria-label="Forecast ranking"></article>
+  <article><h2>How accuracy changes with lead time</h2><p class="fine" id="plotMeta"></p>
+   <div id="trend"></div><b>Lead day</b><div id="lead" role="group" aria-label="Lead day"></div>
+   <div class="plotActions"><span id="plotted" class="fine"></span><button id="plotAll">Show all</button><button id="plotClear">Clear</button></div>
+   <div class="wrapChips" id="traces"></div><p id="trendNote" class="fine"></p>
+  </article>
+ </div>
+ <section id="highlights" class="trio" aria-label="Highlights"></section>
+ <section id="scores" aria-label="Choose a score"></section>
+ <section id="insights" aria-label="Why the models differ"></section>
+ <p class="fine" id="aboutBoard"></p>
+</div>
 <section class="band mapgrid">
 <div><h2 id="maptitle">Station map</h2><p class="note" id="mapnote"></p><div class="map" id="map"><p class="msg">Loading boundaries…</p></div></div>
 <div>
@@ -199,13 +217,9 @@ td small,#hz small{display:block;font-size:11px;line-height:1.3;opacity:.9}
 <div><h3>CRPS and mean forecast error</h3><p class="note" id="ennote"></p><div class="rows" id="en"></div></div>
 </div>
 </section>
-<section class="band" id="scores">
-<h2 id="guidetitle">Choosing a score</h2>
-<p class="note" style="max-width:80ch">Start with the raw error and bias. Offset-corrected scores show how a constant adjustment changed past errors. CRPS evaluates an ensemble’s full distribution and opens the ensemble class.</p>
-<div class="guide" id="guide"></div>
-</section>
+
 <section class="band">
-<h2>About these scores</h2><a href="methodology/">Read the verification methodology · v3.3</a>
+<h2>About these scores</h2><a href="methodology/">Read the verification methodology · v4.0</a>
 <ul class="notes summary">
 <li>Model scores come from the dynamical.org forecast scorecard: each model is checked against hourly airport (ASOS) observations at the nearest grid point. Short-range models only reach day 1 or 2.</li>
 <li>Bench estimates temperature offsets from valid times before the scored window. Dynamical’s retrospective comparison can include scored observations. Corrected views omit baselines.</li>
@@ -218,5 +232,8 @@ td small,#hz small{display:block;font-size:11px;line-height:1.3;opacity:.9}
 <div id="tip"></div>
 <script src="vendor/geo-1.min.js"></script>
 <script src="verification.js"></script>
+<script src="analysis.js"></script>
+<script src="bench-data.js"></script>
+<script src="dashboard.js"></script>
 <script src="app.js"></script>
 </body></html>
