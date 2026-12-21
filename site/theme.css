@@ -1,0 +1,47 @@
+/* Direct origin fallback for /__wc/graphite.css (Dec 2026). The shared shell
+   supplies the authoritative tokens in production. */
+@layer standalone {
+/* Cloud identity. Separate interface and logo inks from scientific palettes. */
+:root[data-wc-mode="light"] {
+  --wc-page:#F0EDE8; --wc-header:#F8F6F2; --wc-surface:#E9E6E0; --wc-raised:#FFFEFC;
+  --wc-primary:#30373D; --wc-secondary:#515D63; --wc-subtle:#59666C;
+  --wc-divider:#CECDC8; --wc-interactive:#737F84;
+  --wc-accent:#057E75; --wc-accent-hover:#005B54;
+  --wc-row:#DCE7EA; --wc-selected:#30373D; --wc-on-selected:#FFFFFF;
+  --wc-hover:#E2E7E8; --wc-focus:#057E75;
+  --wc-hint:var(--wc-subtle); --wc-caption:var(--wc-secondary); --wc-link:#006C62; --wc-edge:var(--wc-interactive);
+  --wc-logo-ink:#1B2528; --wc-logo-slate:#7895A5; --wc-logo-wave:#069488;
+  --wc-logo-dot:#0E8A80; --wc-logo-tile:#30373D;
+  --wc-form-scheme:light;
+  /* Darker text companions for the same data hues on light UI surfaces.
+     Plots, map keys and category fills retain their source palette. */
+  --wc-ink-red:#9E3447; --wc-ink-blue:#185E80;
+  --wc-ink-green:#276342; --wc-ink-amber:#775010; --wc-ink-violet:#65448F;
+}
+:root[data-wc-mode="dark"] {
+  --wc-page:#080F16; --wc-header:#0D1620; --wc-surface:#111E2B; --wc-raised:#172534;
+  --wc-primary:#EDF5F8; --wc-secondary:#B4C5D5; --wc-subtle:#99ADC1;
+  --wc-divider:#304154; --wc-interactive:#73869C;
+  --wc-accent:#78C3FF; --wc-accent-hover:#A4D8FF;
+  --wc-row:#192F46; --wc-selected:#1D3955; --wc-on-selected:#EDF5F8;
+  --wc-hover:#203144; --wc-focus:#78C3FF;
+  --wc-hint:var(--wc-subtle); --wc-caption:var(--wc-secondary);
+  --wc-link:var(--wc-accent); --wc-edge:var(--wc-interactive);
+  --wc-logo-ink:#F2F6F6; --wc-logo-slate:#7598B9; --wc-logo-wave:#3788CF;
+  --wc-logo-dot:#5FD6CC; --wc-logo-tile:#25394D;
+  --wc-form-scheme:dark;
+}
+
+}
+:root{color-scheme:var(--wc-form-scheme);--bg:var(--wc-page);--panel:var(--wc-surface);--ink:var(--wc-primary);--mute:var(--wc-secondary);--line:var(--wc-divider);--accent:var(--wc-link)}
+:root[data-wc-mode=dark]{--wc-ink-amber:var(--wc-accent-hover)}
+html body,html body :is(button,select,input,dialog){font-family:Archivo,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+:focus-visible{outline:3px solid var(--wc-focus);outline-offset:3px}
+[hidden]{display:none!important}
+#benchNav{display:flex;align-items:center;flex-wrap:wrap;gap:6px 26px;margin:0 0 18px;padding:0;border-bottom:1px solid var(--wc-divider);font-size:15px}
+#benchNav a{display:inline-flex;align-items:center;min-height:42px;padding:0 1px;color:var(--wc-secondary);text-decoration:none;font-weight:550;border-bottom:3px solid transparent}
+#benchNav a[aria-current=page]{color:var(--wc-primary);border-color:var(--wc-link);font-weight:700}
+#benchNav a:hover{color:var(--wc-link)}
+@media(max-width:560px){
+ #benchNav{gap:2px 6px;justify-content:space-between;font-size:clamp(12px,3.45vw,14px);margin-bottom:14px}
+}

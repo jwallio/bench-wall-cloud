@@ -3,16 +3,18 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const root = process.argv[2] || '.cache/offset/data';
-const code = fs.readFileSync('site/app.js', 'utf8');
+const code = ['dashboard','app'].map(f=>fs.readFileSync('site/'+f+'.js','utf8')).join('\n');
 const dom = new Map();
 const element = id => {
-  if (!dom.has(id)) dom.set(id, {style:{}, querySelector:()=>({}), clientWidth:0});
+  if (!dom.has(id)) dom.set(id, {style:{}, querySelector:()=>({replaceChildren(){}}), clientWidth:0,
+    addEventListener(){},getBoundingClientRect:()=>({left:0,top:0,width:500,height:254})});
   return dom.get(id);
 };
 const context = {
-  Response, DecompressionStream, assert, console,Verify:require('../site/verification.js'),
+  BenchData:require("../site/bench-data.js"), Response, DecompressionStream, assert, console,Verify:require('../site/verification.js'),
   fetch: async url => new Response(fs.readFileSync(root+'/'+url.replace(/^data\//,''))),
-  document:{querySelector:element,createElement:element,body:{appendChild(){}}},
+  URLSearchParams,location:{search:'',hash:''},innerWidth:1200,innerHeight:900,
+  document:{addEventListener(){},getElementById:id=>element("#"+id),querySelector:element,createElement:element,body:{appendChild(){}}},
   ResizeObserver:class{observe(){}},
 };
 const checks = `
@@ -21,7 +23,8 @@ const checks = `
  STATES = await (await fetch('data/states.json')).json();
  VM=META.vm; W=META.windows; L=META.leads;
  assert.throws(()=>configureModels({...META,schema:2}),/version 5/);
- configureModels(META);
+ assert.equal(S.m,'MAE');assert.equal(S.units,'us');
+ S.m='RMSE';S.units='si';configureModels(META);
  assert.equal(Object.keys(META.registry).filter(n=>n.includes('WeatherNext 3')).length,4);
  assert(!MS.some(m=>m.ens||m.id.includes('WeatherNext 3')));
  for(const st of META.stations) STI[st.id]=st;
@@ -50,10 +53,24 @@ const checks = `
  assert($('#scnote').textContent.includes('2,211 stations'));
  assert($('#sclegend').textContent.includes('consistent advantage'));
  assert($('#finding').textContent.includes('Consistent advantage across 48 states'));
- const aifs=MSI['ECMWF AIFS Single'],rrfs=MSI['NOAA RRFS, virtual'];
- const tie=decision(scope(),[{m:aifs,value:1},{m:rrfs,value:1}]);
- assert.equal(tie.title,'Too close to call');
- assert.equal(tie.contenders.length,2);
+ assert($('#board').innerHTML.includes('AIFS Single'));
+ assert($('#plotMeta').textContent.includes('2,289 airports'));
+ let picked=null;
+ Dashboard.wire({setLead:i=>{picked=i}});
+ const chart=$('#trend'),hoverTip=$('#trendTip');
+ assert.equal(chart.innerHTML.match(/data-day=/g).length,L.length);
+ const hit=i=>({pointerType:'mouse',target:{dataset:{day:String(i)}}});
+ chart.onpointerover(hit(1));
+ assert(hoverTip.innerHTML.includes('HRRR')&&hoverTip.innerHTML.includes('°C'));
+ chart.onpointerover(hit(5));
+ assert(hoverTip.innerHTML.includes('Day 5')&&hoverTip.innerHTML.includes('GFS'));
+ assert(!hoverTip.innerHTML.includes('HRRR')&&!hoverTip.innerHTML.includes('Persistence'));
+ assert.equal(picked,null);
+ assert.equal(S.lead,1);
+ chart.onclick(hit(5));assert.equal(picked,5);
+ chart.onpointerleave();assert(hoverTip.hidden);
+ chart.onpointerover({...hit(9),pointerType:'touch'});assert(hoverTip.hidden);
+ chart.onclick(hit(0));assert.equal(picked,0);
  const oldDigest=META.statistics_sha256;
  META.statistics_sha256='different';
  await assert.rejects(loadSupport('NC'),/Mismatched/);
@@ -61,14 +78,14 @@ const checks = `
  S.tier='station'; configureModels(META); await prepare(scope()); renderScores(); renderHead();
  assert.equal(MS.filter(m=>!m.base).length,2);
  assert(MS.filter(m=>!m.base).every(m=>m.kind==='Station-trained mean'));
- assert($('#subtitle').textContent.includes('including AK and HI'));
- assert($('#figs').innerHTML.includes('2,545'));
+ assert($('#subtitle').textContent.includes('United States'));
+ assert($('#plotMeta').textContent.includes('2,289 airports'));
  S.tier='ensemble'; S.m='CRPS'; configureModels(META);
  assert(MS.some(m=>m.id.includes('WeatherNext 2')));
  assert(!MS.some(m=>m.id.includes('WeatherNext 3')));
  S.m='RMSE_bc'; configureModels(META);await prepare(scope());renderHead();
  assert(MS.every(m=>!m.base)); assert(!skillable());
- assert($('#tiernote').textContent.includes('earlier observations'));
+ assert($('#tiernote').textContent.includes('scored window'));
  S.tier='raw'; S.m='RMSE'; S.ref=g; configureModels(META);
  S.region='nc'; R=REG.nc; NC=await loadStations('NC');
  await prepare(scope());assert(Number.isFinite(skillSeries(scope().obj,g)[1]));
@@ -99,7 +116,7 @@ const checks = `
  S.group='pied';await prepare(scope());
  assert(paired(scope(),g,p,6).n>0);
  assert(Number.isFinite(skillSeries(scope().obj,g)[6]));
- S.station='RDU';await prepare(scope());renderHead();assert($('#title').textContent.includes('Too close to call'));
+ S.station='RDU';await prepare(scope());renderHead();assert($('#title').textContent.includes('too close to call'));
  assert(Number.isFinite(skillSeries(scope().obj,g)[6]));
  renderScores(); renderHead();
  S.station=null; S.group='all'; S.v='precipitation_surface'; S.m='ETS'; S.lead=5;await prepare(scope());
@@ -118,7 +135,19 @@ const checks = `
  assert.equal(new Set(shades).size,shades.length);
  assert.deepEqual(winShade(1,2),winShade(50,100));
  for(const [pct,rgb] of WIN_STOPS)assert.equal(winShade(pct,100)[0],'rgb('+rgb+')');
- console.log('Passed: US, state, terrain, station, coverage, paired scorecard, skill, CSV and win rates');
+ // Both entry pages must be able to restore the same query, including
+ // hidden models (ranking) and muted series (chart only) independently.
+ location.search='?d=nc&tier=raw&v=t&m=MAE&w=30&l=3&u=si&g=pied&st=RDU&tab=scorecard&line=rel&cells=win&caseMode=diff&sort=name&desc=1&expand=1&persist=1';
+ const params=new URLSearchParams(location.search);
+ params.set('mm','ECMWF AIFS Single');params.set('ref','ECMWF AIFS Single');
+ params.append('hide','NOAA HRRR');params.append('hide','Persistence');params.append('mute',g);
+ location.search='?'+params;
+ readURL();configureModels(META);S.station=S._st;
+ assert.deepEqual([...viewParams()].sort(),[...params].sort());
+ assert(S.shown.has(g)&&S.plot.hidden.has(g));
+ assert(!S.shown.has('NOAA HRRR')&&!S.shown.has('Persistence'));
+ assert.equal(S.tab,'scorecard');
+ console.log('Passed: shared selection URL, US, state, terrain, station, coverage, paired scorecard, skill, CSV and win rates');
 })()
 }`;
 vm.runInNewContext(code.slice(0,code.indexOf('let raf=0;'))+checks, context)
