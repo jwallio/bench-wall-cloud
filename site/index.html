@@ -100,6 +100,11 @@ thead th{font-weight:500;color:var(--mute);border-bottom:1px solid var(--line)}
 .sc td.v{cursor:pointer;font-variant-numeric:tabular-nums;border:2px solid var(--bg)}.sc td.cur{box-shadow:inset 0 0 0 2px var(--ink)}.sc td.na{color:var(--mute)}
 .legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--mute);margin:6px 0}
 .legend span{display:inline-flex;align-items:center;gap:6px}
+.sc td.win.cur{box-shadow:inset 0 0 0 2px currentColor}
+.winScale{width:min(100%,360px);margin-top:4px;font-variant-numeric:tabular-nums}
+.winRamp{height:10px;border-radius:3px;box-shadow:inset 0 0 0 1px #0001}
+.winTicks{display:grid;grid-template-columns:1fr 2fr 2fr 2fr 1fr;justify-items:center;margin-top:3px}
+.winTicks span:first-child{justify-self:start}.winTicks span:last-child{justify-self:end}
 .sw{display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--c)}
 #tip{position:fixed;z-index:20;pointer-events:none;background:var(--ink);color:var(--bg);font-size:13px;line-height:1.45;padding:8px 10px;border-radius:8px;display:none;max-width:300px}
 #tip .k{display:flex;justify-content:space-between;gap:14px}#tip .k span:last-child{font-variant-numeric:tabular-nums}
