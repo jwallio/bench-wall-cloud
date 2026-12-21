@@ -1,12 +1,40 @@
+import json
+import os
+from pathlib import Path
+import tempfile
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
-from pipeline.bench import crps_sample, covered, event_scores, fit_offset, window_indices
+from pipeline.bench import crps_sample, covered, event_scores, fit_offset, update_obs, window_indices
 from pipeline.matching import matched_sets, minimum_counts, pairs, registry, skills
 
 
 class VerificationTests(unittest.TestCase):
+    def test_upgrade_observation_cache_and_reuse_earliest_year(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, BENCH_OFFLINE=''):
+            root = Path(tmp)
+            (root / 'meta.json').write_text(json.dumps({
+                'stations': [{'id': 'RDU'}], 'period_end': '2026-12-20', 'windows': [7, 180],
+            }))
+            obs = root / 'obs'
+            obs.mkdir()
+            # Simulate the restored cache from before prior-window training.
+            for year in range(2016, 2027):
+                (obs / f'{year}.npz').touch()
+
+            def fetch(year, ids, cache):
+                (cache / 'obs' / f'{year}.npz').touch()
+
+            with patch('pipeline.bench.obs_year', side_effect=fetch) as fetch_year:
+                update_obs(root, root)
+                self.assertEqual([c.args[0] for c in fetch_year.call_args_list], [2015, 2026])
+                fetch_year.reset_mock()
+                update_obs(root, root)
+                fetch_year.assert_called_once_with(2026, ['RDU'], root)
+                self.assertTrue((obs / '2015.npz').exists())
+
     def test_point_distribution_crps_is_absolute_error(self):
         x = np.array([[-6.25], [10.5], [0], [np.nan]])
         y = np.array([-1., 10.5, 4., 5.])

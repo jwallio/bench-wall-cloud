@@ -1,0 +1,31 @@
+name: Verification tests
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verification:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+          cache: pip
+      - run: pip install -r requirements.txt
+      # Full historical replays skip unless the frozen files are present.
+      # Never substitute the daily observation cache or a live scorecard.
+      - run: python -m unittest discover -s tests -v
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - run: |
+          node --check site/app.js
+          node --check site/experiments/experiments.js
+          node tests/verification.cjs
+          node tests/analysis.cjs

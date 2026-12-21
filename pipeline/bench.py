@@ -263,7 +263,7 @@ def obs_year(year: int, ids: list[str], cache: Path):
 
 
 def update_obs(out: Path, cache: Path, refresh_years: list[int] | None = None):
-    meta = json.load(open(out / 'meta.json'))
+    meta = json.loads((out / 'meta.json').read_text())
     ids = [s['id'] for s in meta['stations']]
     end = dt.date.fromisoformat(meta['period_end'])
     years = observation_years(end, max(meta['windows']))
