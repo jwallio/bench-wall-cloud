@@ -238,11 +238,28 @@ function shade(direction){
  if(!Number.isFinite(direction))return [null,null];
  return direction===0?['var(--mid)',null]:[direction<0?'#cce3fd':'#fcd3d3','#111'];
 }
+// Fixed percentage stops keep the same win rate comparable across views.
+const WIN_STOPS=[
+ [0,[139,24,49]], [25,[210,66,65]], [40,[248,165,145]],
+ [50,[243,244,246]],
+ [60,[147,200,247]], [75,[44,119,198]], [100,[17,60,126]]
+];
+const winRamp=WIN_STOPS.map(([pct,rgb])=>`rgb(${rgb}) ${pct}%`).join(',');
+function winShade(wins,n){
+ const pct=100*wins/n;
+ const i=WIN_STOPS.findIndex(([stop],j)=>j>0&&pct<=stop);
+ const [lo,a]=WIN_STOPS[i-1],[hi,b]=WIN_STOPS[i];
+ const rgb=a.map((v,j)=>Math.round(v+(b[j]-v)*(pct-lo)/(hi-lo)));
+ // Choose the higher-contrast ink for the actual interpolated background.
+ const [r,g,blue]=rgb.map(v=>v<=10?v/3294.6:((v/255+.055)/1.055)**2.4);
+ const luminance=.2126*r+.7152*g+.0722*blue;
+ return [`rgb(${rgb})`,luminance+.05>Math.sqrt(.05*1.05)?'#000':'#fff'];
+}
 const swatch=m=>`<svg width="22" height="10" aria-hidden="true"><line x1="1" x2="21" y1="5" y2="5" stroke="var(${m.c})" stroke-width="3" stroke-dasharray="${m.d}" stroke-linecap="${m.d?'butt':'round'}"/></svg>`;
 function renderScores(){const sc=scope(),ms=models(sc).filter(m=>fixed.rows[m.id]),ref=ms.find(m=>m.id===S.ref)||ms[0];
  if(ref)S.ref=ref.id;
  $('#ref').innerHTML=ms.map(m=>`<option value="${esc(m.id)}"${ref&&m.id===ref.id?' selected':''}>${esc(modelLabel(m))}</option>`).join('');
- const su=sc.kind!=='station'&&support(sc),unitW='stations';
+ const su=sc.kind!=='station'&&support(sc);
  if(!su)S.scmode='score';
  $('#scmode [data-s=win]').disabled=!su;
  $('#scmode [data-s=win]').setAttribute?.('aria-pressed',S.scmode==='win');
@@ -260,20 +277,23 @@ function renderScores(){const sc=scope(),ms=models(sc).filter(m=>fixed.rows[m.id
    const t=m===ref?'Reference on the fixed set':tst?
      (direction===0?'Inconclusive':'Consistent advantage for '+(direction<0?modelLabel(m):modelLabel(ref))+' across '+unitText(tst)):'Single station';
    if(S.scmode==='win'){if(m===ref)return`<td class="v${i===S.lead?' cur':''}" tabindex="0" data-i="${i}" title="reference">ref</td>`;const wr=tst;if(!wr||wr.n<3)return`<td class="v na${i===S.lead?' cur':''}" data-i="${i}" tabindex="0">—</td>`;
-    const delta=2*wr.w-wr.n,[b2,f2]=shade(Math.abs(delta)*10<wr.n?0:-Math.sign(delta));
-    return`<td class="v${i===S.lead?' cur':''}" tabindex="0" data-i="${i}" title="${esc(`Better than ${modelLabel(ref)} at ${wr.w} of ${wr.n} ${unitW} · ${num(wr.samples)} samples · reference ${num(wr.referenceSamples)} samples`)}" style="background:${b2};${f2?'color:'+f2:''}">${(wr.p*100).toFixed(2)}%<small>n=${num(wr.n)}</small></td>`}
+    const [fill,ink]=winShade(wr.w,wr.n);
+    const detail=`Better than ${modelLabel(ref)} at ${num(wr.w)} of ${sampleText(wr)} · reference ${num(wr.referenceSamples)} samples`;
+    return`<td class="v win${i===S.lead?' cur':''}" tabindex="0" data-i="${i}" title="${esc(detail)}" style="background:${fill};color:${ink}">${(wr.p*100).toFixed(2)}%</td>`}
    const partial=su&&!m.base&&!rankable(sc,m.id,i);
    const count=tst||fixed.rows[m.id][i];
    const supportText=' · '+sampleText(count)+(tst?' · paired '+modelLabel(ref)+' '+fmt(tst.reference)+' · '+num(tst.referenceSamples)+' samples':'');
-   const label=partial?' · partial':'';
-   return`<td class="v${i===S.lead?' cur':''}" data-i="${i}" tabindex="0" title="${esc(t+supportText)}" style="${bg?'background:'+bg+';':''}${fg?'color:'+fg:''}">${fmt(v)}<small>n=${num(count.n)}${label}</small></td>`}).join('')}</tr>`}).join('')}</tbody>`;
+   return`<td class="v${i===S.lead?' cur':''}" data-i="${i}" tabindex="0" title="${esc(t+supportText)}" style="${bg?'background:'+bg+';':''}${fg?'color:'+fg:''}">${fmt(v)}${partial?'<small>partial</small>':''}</td>`}).join('')}</tr>`}).join('')}</tbody>`;
  // Keep the selected day visible behind the pinned model column.
  const table=$('#sc'),scroll=table.parentElement,cell=table.querySelector('td.cur');
  if(scroll&&cell){
    const fixed=table.querySelector('th').offsetWidth,box=scroll.getBoundingClientRect(),col=cell.getBoundingClientRect();
    if(col.right>box.right||col.left<box.left+fixed)scroll.scrollLeft+=col.left-box.left-fixed-(scroll.clientWidth-fixed-col.width)/2;
  }
- $('#sclegend').textContent=S.scmode==='win'?'Blue ≥55% · grey between 45% and 55% · red ≤45%':
+ if(S.scmode==='win')$('#sclegend').innerHTML=`<div class="winScale" role="img" aria-label="Win rate from 0% in red through 50% in grey to 100% in blue">
+   <div class="winRamp" style="background:linear-gradient(to right,${winRamp})"></div>
+   <div class="winTicks"><span>0%</span><span>25%</span><span>50%</span><span>75%</span><span>100%</span></div></div>`;
+ else $('#sclegend').textContent=
    su?'Blue indicates a consistent advantage. Grey is inconclusive. Red indicates a consistent disadvantage.':'Blue indicates lower loss. Grey marks ties. Red indicates higher loss.';
  $('#leg1').innerHTML=ms.map(m=>`<span>${swatch(m)}${esc(modelLabel(m))}</span>`).join('');
  $('#ltitle').textContent=`${MET[S.m].l} by lead day · n=${num(fixed.n)}`;
@@ -608,7 +628,12 @@ function wire(){
  $('#lmode').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.lmode=b.dataset.l;$$('#lmode button').forEach(x=>x.setAttribute('aria-pressed',x===b));renderScores()};
  $('#region').onchange=e=>setRegion(e.target.value);
  $('#sc').onclick=e=>{const t=e.target.closest('td.v');if(t)setLead(+t.dataset.i)};
- $('#sc').onkeydown=e=>{const t=e.target.closest('td.v');if(t&&(e.key==='Enter'||e.key===' ')){e.preventDefault();setLead(+t.dataset.i)}};
+ $('#sc').addEventListener('focusin',e=>{
+  const cell=e.target.closest('td.v:focus-visible');
+  if(cell?.title){const box=cell.getBoundingClientRect();showTip(esc(cell.title),box.left,box.top)}
+ });
+ $('#sc').addEventListener('focusout',hideTip);
+ $('#sc').onkeydown=e=>{if(e.key==='Escape')hideTip();const t=e.target.closest('td.v');if(t&&(e.key==='Enter'||e.key===' ')){e.preventDefault();hideTip();setLead(+t.dataset.i)}};
  const fmtD=d=>new Date(d+'T12:00:00Z').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
  $('#notes').innerHTML=[
   `Model scores come from the <a href="https://dynamical.org/scorecard/">dynamical.org forecast scorecard</a>, rebuilt ${esc(fmtD(META.period_end))}. They cover forecasts verified through that date; the longest window starts ${esc(fmtD(META.period_start_max||META.period_start_180||META.period_end))}. dynamical.org publishes them under CC BY-NC-SA 4.0, and the derived scores on this site carry the same license.`,

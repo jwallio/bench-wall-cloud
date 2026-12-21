@@ -46,6 +46,9 @@ const checks = `
  renderScores(); renderHead();
  assert(!$('#sc').innerHTML.includes('NaN'));
  assert($('#sc').innerHTML.includes('samples'));
+ assert(!$('#sc').innerHTML.includes('<small>n='));
+ assert($('#scnote').textContent.includes('2,211 stations'));
+ assert($('#sclegend').textContent.includes('consistent advantage'));
  assert($('#finding').textContent.includes('Consistent advantage across 48 states'));
  const aifs=MSI['ECMWF AIFS Single'],rrfs=MSI['NOAA RRFS, virtual'];
  const tie=decision(scope(),[{m:aifs,value:1},{m:rrfs,value:1}]);
@@ -106,7 +109,15 @@ const checks = `
  S.scmode='win'; renderScores();
  assert(!$('#sc').innerHTML.includes('NaN'));
  assert($('#scnote').textContent.includes('0 by definition'));
- assert($('#sclegend').textContent.includes('55%'));
+ assert($('#sclegend').innerHTML.includes('linear-gradient'));
+ assert($('#sclegend').innerHTML.includes('50%'));
+ assert(!$('#sc').innerHTML.includes('<small>n='));
+ assert($('#sc').innerHTML.includes('stations · '));
+ assert($('#sc').innerHTML.includes('reference'));
+ const shades=[0,25,45,49,50,51,55,75,100].map(w=>winShade(w,100)[0]);
+ assert.equal(new Set(shades).size,shades.length);
+ assert.deepEqual(winShade(1,2),winShade(50,100));
+ for(const [pct,rgb] of WIN_STOPS)assert.equal(winShade(pct,100)[0],'rgb('+rgb+')');
  console.log('Passed: US, state, terrain, station, coverage, paired scorecard, skill, CSV and win rates');
 })()
 }`;
