@@ -104,7 +104,7 @@ body :is(.note,td small,#hz small,.map .rlab,.legend,.chip,.ctl,.lrow,.gauge){fo
 .overview .eyebrow{font-size:13px;letter-spacing:.035em;text-transform:uppercase;font-weight:650;color:var(--wc-link);margin-bottom:10px}
 .overview article>a{display:inline-block;font-weight:600;margin-top:16px}
 .tileGrid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:2px;max-width:360px;margin:18px auto}
-#highlights .tileGrid button{width:100%;aspect-ratio:1;min-height:0;padding:0;border:0;border-radius:4px;background:var(--tile);color:var(--wc-primary);font:700 12px/1 Archivo,system-ui,sans-serif}
+#highlights .tileGrid button{width:100%;aspect-ratio:1;min-height:0;padding:0;border:0;border-radius:4px;font:700 12px/1 Archivo,system-ui,sans-serif}
 #highlights .tileGrid button:hover{outline:2px solid var(--wc-focus)}
 .legendKeys{font-size:13px;margin:8px 0 14px}
 .legendKeys i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}

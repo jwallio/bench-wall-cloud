@@ -223,7 +223,8 @@ const Dashboard=(()=>{
      <div class="tileGrid">${tileRows.flatMap(line=>line.split(' ')).map(abbr=>{
        const item=byState[abbr];if(!item)return '<span></span>';
        const {id,n,tie}=item,desc=abbr+' · '+(id?name(id):tie?'Tie':'Insufficient coverage')+' · '+n+' airports';
-       return `<button data-state="${abbr.toLowerCase()}" aria-label="${esc(desc)}" title="${esc(desc)}" style="--tile:${id?color(id):'var(--wc-divider)'}">${abbr}</button>`;
+       // The shared WallCloud shell forces button colours, including on hover.
+       return `<button data-state="${abbr.toLowerCase()}" aria-label="${esc(desc)}" title="${esc(desc)}" style="background-color:${id?color(id):'var(--wc-divider)'}!important">${abbr}</button>`;
      }).join('')}</div>
      <div class="legendKeys">${winners.map(([id,n])=>`<span><i style="background:${color(id)}"></i>${esc(name(id))} ${n}</span>`).join('')}</div>
      <p class="fine">Best measured score within each state. Select a tile to see its ranking. Grey marks ties or limited coverage.</p><a data-explore="map" href="/explore/?tab=map">Explore station map →</a></article>`;
@@ -382,7 +383,7 @@ const Dashboard=(()=>{
        const rgb=bg.match(/[\d.]+/g).slice(0,3).map(v=>Number(v)*(bg.startsWith('color(srgb')?255:1));
        inks.set(bg,ctx.contrastInk(rgb));
      }
-     tile.style.color=inks.get(bg);
+     tile.style.setProperty('color',inks.get(bg),'important');
    }
    chooser(cache);experiments(r,offsets);ctx.sync();
    if(focusTarget){
