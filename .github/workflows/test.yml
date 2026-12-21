@@ -29,3 +29,4 @@ jobs:
           node --check site/experiments/experiments.js
           node tests/verification.cjs
           node tests/analysis.cjs
+          node tests/bench-data.cjs
