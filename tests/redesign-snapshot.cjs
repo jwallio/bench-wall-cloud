@@ -32,6 +32,7 @@ for(const [ds,targets] of [[read(380),{GFS:.342,RRFS:.339,HRRR:.327,'AIFS Single
  for(const tier of ['all','raw']){
    const set=B.match(ds,{footprint,tier,reference:false});
    console.log(ds.metric,tier,set.n);
+   assert.equal(set.n,({ETS:{all:2413,raw:2442},FrequencyBias:{all:2107,raw:2199}})[ds.metric][tier]);
    for(const [id,y] of Object.entries(targets))compare(ds.metric+' '+tier+' '+id,set.rows[lookup[id]][1].value,y);
  }
 }
@@ -40,3 +41,19 @@ assert.equal(scores.length,14);assert.equal(t.n,2289);
 // four-tab intersection has 2,107 stations. Flag any change to either.
 assert.deepEqual(gaps,[['FrequencyBias all AIFS Single',3283000]]);
 assert.deepEqual(counts,{'AIFS Single':44,GFS:1,HRRR:1,RRFS:3,unranked:1});
+assert.equal(pair.left.n,1189);
+assert.equal(t.rows.Persistence[1].n,2258);
+const bias=B.match(read(230),{tier:'raw',reference:false});
+assert.equal(bias.n,2448);
+for(const [id,expected] of Object.entries({'AIFS Single':114,RRFS:96,HRRR:104,GFS:157})){
+  assert.equal(Math.round(180*bias.rows[lookup[id]][1].typical),expected);
+}
+const rain=read(680),r=B.match(rain);
+assert.equal(r.n,2278);
+const ref=r.rows.Climatology[1].terms;
+assert.equal(r.eligible.length,5);
+assert.equal(r.eligible.filter(id=>r.rows[id][1].terms>ref).length,4);
+const rmse=B.match(read(30));
+assert.deepEqual(B.ranges(rmse.rows[lookup.GFS],rmse.rows.Climatology),{strong:4,useful:7,last:9});
+assert.deepEqual(B.ranges(rmse.rows[lookup['AIFS Single']],rmse.rows.Climatology),{strong:6,useful:9,last:9});
+console.log('Pinned replay passed. One documented cross-class gap over 0.02.');

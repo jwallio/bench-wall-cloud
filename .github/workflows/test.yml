@@ -26,6 +26,8 @@ jobs:
           node-version: '22'
       - run: |
           node --check site/app.js
+          node --check site/theme.js
+          node --check site/dashboard.js
           node --check site/experiments/experiments.js
           node tests/verification.cjs
           node tests/analysis.cjs
