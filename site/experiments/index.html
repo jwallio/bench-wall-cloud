@@ -3,17 +3,20 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Forecast experiments · Model Verification Bench</title>
 <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="experiments.css">
+<link rel="stylesheet" href="../theme.css"><script src="../theme.js"></script>
 </head><body>
 <header><div class="band">
 <div class="links"><a href="../">← Model Verification Bench</a><a href="../methodology/#experiments">Methodology ↗</a></div>
-<h1>Forecast experiments</h1>
+<div class="intro" aria-live="polite"><h1 id="question">Forecast experiments</h1><p id="answer"></p></div>
 <nav aria-label="Analysis">
 <button data-mode="offset">Systematic error</button><button data-mode="difficulty">Station difficulty</button>
 <button data-mode="pair">Paired models</button><button data-mode="ensemble">Ensemble value</button>
 </nav></div></header>
 <main class="band">
 <div id="controls">
+<label>Units<select id="unit"><option value="us">°F · in</option><option value="si">°C · mm</option></select></label>
 <label>Region<select id="area"></select></label>
 <label>Window<select id="window"></select></label>
 <label>Lead<select id="day"></select></label>
@@ -29,13 +32,12 @@
 <p id="stamp"></p>
 <p id="status" role="status">Loading matched scores…</p>
 <div id="results" hidden>
-<h2 id="question"></h2>
-<p id="explain"></p>
+
 <div id="summary"></div>
 <div id="contrasts" hidden>
-<h3>Two comparisons on the same stations</h3>
+<h3>Point forecasts and probabilities</h3>
 <div class="scroll" id="both"></div>
-<label>Map and chart<select id="contrast"><option value="point">Ensemble mean · MAE vs MAE</option><option value="probability">Value of probabilistic information · CRPS vs MAE</option></select></label>
+<label>Map and chart<select id="contrast"><option value="rmse">Mean station RMSE vs RMSE</option><option value="point">Ensemble mean · MAE vs MAE</option><option value="probability">Value of probabilistic information · CRPS vs MAE</option></select></label>
 </div>
 <p id="skew" hidden></p>
 <div class="panel">
@@ -44,10 +46,11 @@
 <label id="filter" hidden><input type="checkbox" id="omit"> Exclude flagged stations from rankings</label>
 <div id="plot"></div><p id="effect"></p></section>
 </div>
-<section class="bottom"><h3 id="detailTitle"></h3>
+<details id="methods"><summary>Details</summary>
+<p id="explain"></p><p id="sampleNote"></p><section class="bottom"><h3 id="detailTitle"></h3>
 <div id="searchbox"><label>Station name or ID<input id="search" type="search" autocomplete="off"></label></div>
 <div id="detail" class="scroll"></div><p id="caveat"></p>
-</section>
+</section></details>
 </div>
 <footer><a href="../methodology/#experiments">How these comparisons work</a> · dynamical.org and Bench · CC BY-NC-SA 4.0</footer>
 </main>

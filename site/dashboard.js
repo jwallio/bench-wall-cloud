@@ -160,6 +160,7 @@ const Dashboard=(()=>{
  const link=(mode,choice,field='temp')=>{
    const q=new URLSearchParams({mode,area:state.region.toUpperCase(),day:state.lead,days:state.w,field,u:state.units});
    if(choice!=null)q.set('choice',choice);
+   if(mode==='ensemble')q.set('contrast','rmse');
    return 'experiments/?'+q;
  };
  function tiles(ctx){
