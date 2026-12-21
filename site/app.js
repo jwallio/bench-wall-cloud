@@ -10,7 +10,7 @@ REG.us={id:'us',name:'the U.S.',label:'United States',conus:1};
 const AB2FIPS={AL:'01',AK:'02',AZ:'04',AR:'05',CA:'06',CO:'08',CT:'09',DE:'10',DC:'11',FL:'12',GA:'13',HI:'15',ID:'16',IL:'17',IN:'18',IA:'19',KS:'20',KY:'21',LA:'22',ME:'23',MD:'24',MA:'25',MI:'26',MN:'27',MS:'28',MO:'29',MT:'30',NE:'31',NV:'32',NH:'33',NJ:'34',NM:'35',NY:'36',NC:'37',ND:'38',OH:'39',OK:'40',OR:'41',PA:'42',RI:'44',SC:'45',SD:'46',TN:'47',TX:'48',UT:'49',VT:'50',VA:'51',WA:'53',WV:'54',WI:'55',WY:'56',PR:'72'};
 const FIPS2AB=Object.fromEntries(Object.entries(AB2FIPS).map(([a,f])=>[f,a]));
 const TIERS={raw:'Raw single runs', ensemble:'Ensembles', station:'Station-trained'};
-const prior=()=>['RMSE_prior','RMSE_pool'].includes(S.m);
+const prior=()=>['RMSE_prior','RMSE_recent','RMSE_pool'].includes(S.m);
 const corrected=()=>prior()||S.m.endsWith('_bc');
 const isChance=()=>['ETS','HSS'].includes(S.m);
 const modelLabel=m=>m.id==='Climatology'&&isChance()?'Chance reference':m.s;
@@ -38,13 +38,14 @@ function configureModels(meta) {
 // forecast length (hours) of short-range models; dynamical.org scores only lead days a model covers completely
 const HOURS={'NOAA HRRR':48,'NOAA RRFS, virtual':84,'NOAA RRFS ENS, virtual':60,'NOAA REFS, virtual':60,'ECCC HRDPS':48};
 const naWhy=(m,i)=>HOURS[m.id]&&(i+1)*24>HOURS[m.id]?`${m.s} runs to ${HOURS[m.id]} h, so day ${i} (hours ${i*24}–${i*24+23}) isn't fully covered. dynamical.org only scores complete lead days.`:'No score for this lead day.';
-const MET={RMSE:{l:'RMSE',b:'lower',r:0,u:1},RMSE_prior:{l:'RMSE · offset-corrected (out-of-sample)',b:'lower',r:0,u:1},RMSE_pool:{l:'RMSE · offset-corrected (pooled leads)',b:'lower',r:0,u:1},RMSE_bc:{l:'RMSE · offset-corrected (retrospective)',b:'lower',r:0,u:1},MAE:{l:'MAE',b:'lower',r:0,u:1},MAE_bc:{l:'MAE · offset-corrected (retrospective)',b:'lower',r:0,u:1},Bias:{l:'Bias',b:'target',r:0,u:1},CRPS:{l:'CRPS',b:'lower',r:0,u:1},CRPS_bc:{l:'CRPS · offset-corrected (retrospective)',b:'lower',r:0,u:1},
+const MET={RMSE:{l:'RMSE',b:'lower',r:0,u:1},RMSE_prior:{l:'RMSE · full prior history (by lead)',b:'lower',r:0,u:1},RMSE_recent:{l:'RMSE · offset-corrected (recent training)',b:'lower',r:0,u:1},RMSE_pool:{l:'RMSE · offset-corrected (pooled leads)',b:'lower',r:0,u:1},RMSE_bc:{l:'RMSE · offset-corrected (retrospective)',b:'lower',r:0,u:1},MAE:{l:'MAE',b:'lower',r:0,u:1},MAE_bc:{l:'MAE · offset-corrected (retrospective)',b:'lower',r:0,u:1},Bias:{l:'Bias',b:'target',r:0,u:1},CRPS:{l:'CRPS',b:'lower',r:0,u:1},CRPS_bc:{l:'CRPS · offset-corrected (retrospective)',b:'lower',r:0,u:1},
  ETS:{l:'ETS',b:'higher',r:0,u:0},HSS:{l:'HSS',b:'higher',r:0,u:0},FSS:{l:'FSS',b:'higher',r:0,u:0},FrequencyBias:{l:'Frequency bias',b:'target',r:1,u:0}};
 /* metric guide: rec 1 = recommended starting point, 2 = for specific questions */
 const GUIDE={temperature_2m:[
  ['RMSE',1,'Overall error','Typical size of the miss, with big misses counting extra (square root of the mean squared forecast − observed difference).','0 is perfect; lower is better.','Use this when a few large errors would matter more than many small ones.'],
  ['Bias',1,'Too warm or too cold','Average of forecast − observed. Positive means forecasts run warm; negative, cold.','0 is perfect; closer to 0 is better.','Compare with RMSE. A large bias suggests a possible offset. Check that it persists on later observations.'],
- ['RMSE_prior',1,'Earlier bias by lead','Subtract the station and lead’s average error from the part of the 180-day record before this window.','Lower is better.','A negative reduction means the earlier bias made forecasts worse. Available through 90-day windows.'],
+ ['RMSE_prior',2,'Earlier bias by lead','Subtract the station and lead’s average error from the part of the 180-day record before this window.','Lower is better.','A negative reduction means the earlier bias made forecasts worse. Available through 90-day windows.'],
+ ['RMSE_recent',1,'Recent training','Fit each lead on the previous 23, 76, 60 or 90 days for a 7, 14, 30 or 90-day score.','Lower is better.','A shorter history can adapt to changes, but the fitted offset can be noisier.'],
  ['RMSE_pool',2,'Earlier bias across leads','Subtract one station offset fitted on earlier samples across supported leads.','Lower is better.','Pooling weights each lead by its earlier sample count.'],
  ['RMSE_bc',2,'Overall error','RMSE after removing each station\'s 180-day average error for that model.','0 is perfect; lower is better.','A diagnostic of systematic offsets. The 180-day mean pools all leads and can include observations being scored.'],
  ['CRPS',2,'Ensemble accuracy','Scores the whole spread of ensemble members against what happened, in °C/°F. For single-run models it equals MAE.','0 is perfect; lower is better.','Use when comparing ensembles (GEFS, IFS ENS, AIFS ENS) as probability forecasts, since it rewards a spread that is the right width.'],
@@ -338,7 +339,7 @@ function renderHead(){
  $('#finding').title=pair?sampleText(pair)+' · runner-up '+num(pair.referenceSamples)+' samples':'';
  $('#finding').textContent=explanation+(pair&&first.c.n!==pair.n?' The pair shares more stations than the full ranking.':'')+(sc.kind==='station'?' One station cannot establish geographic consistency.':'');
  $('#tiernote').textContent=prior()?
-  'Out-of-sample by valid time · '+(180-S.w)+' prior days · '+(S.m==='RMSE_pool'?'pooled across leads':'separate offset for each lead')+'. At least 50% of expected prior samples required. MAE cannot be corrected from summaries.':
+  'Out-of-sample by valid time · '+((S.m==='RMSE_recent'?META.recent_windows[S.w]:180)-S.w)+' prior days · '+(S.m==='RMSE_pool'?'pooled across leads':'separate offset for each lead')+'. At least 50% of expected prior samples required. MAE cannot be corrected from summaries.':
   corrected()?
   'Retrospective model offsets pool 180 days across leads and can include observations being scored. Bench fits baseline offsets on earlier observations only, so these baselines are excluded here.':
   S.tier==='station'?'WeatherNext 3 uses a station-trained prediction head on a 0.05° grid. These are ensemble means.':
@@ -542,7 +543,7 @@ function renderGuide(){const g=gfor(S.v,S.m);$('#mhelp').innerHTML=g?`<b>${esc(M
  const t=$('#tog');if(t)t.onclick=()=>$('#scores').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
  $('#guidetitle').textContent=`Choosing a ${VARL[S.v]} score`;
  const card=x=>`<button class="gc${x[0]===S.m?' on':''}" data-m="${x[0]}" aria-pressed="${x[0]===S.m}"><b>${esc(MET[x[0]].l)}</b><span class="tag">${x[1]===1?'Recommended':'Situational'}</span><span class="q">${esc(x[2])}</span><span>${esc(x[3])}</span><span class="r">${esc(x[4])}</span><span class="u">${esc(x[5])}</span></button>`;
- $('#guide').innerHTML=GUIDE[S.v].map(card).join('');
+ $('#guide').innerHTML=GUIDE[S.v].filter(([id])=>VM.some(([v,m])=>v===S.v&&m===id)).map(card).join('');
  $('#guide').onclick=e=>{const b=e.target.closest('button.gc');if(!b)return;S.m=b.dataset.m;refreshCatalogue();renderAll()}}
 function refreshCatalogue(){
  if(S.m.startsWith('CRPS'))S.tier='ensemble';

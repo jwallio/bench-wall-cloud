@@ -37,7 +37,8 @@ CLIM_YEARS_N = 10
 WET = 0.1  # mm/h, dynamical.org's wet threshold for 6-hour mean rates
 BASELINE_COVERAGE_PERCENT = 75
 OFFSET_DAYS = 180
-PRIOR_METRICS = ('RMSE_prior', 'RMSE_pool')
+RECENT_WINDOWS = {7: 30, 14: 90, 30: 90, 90: 180}
+PRIOR_METRICS = ('RMSE_prior', 'RMSE_pool', 'RMSE_recent')
 VM.extend(('temperature_2m', m) for m in PRIOR_METRICS)
 
 
@@ -93,7 +94,7 @@ def load_stations(cache: Path) -> dict:
 PRIOR_COVERAGE_PERCENT = 50
 
 
-def prior_scores(rmse, bias, long_bias, n, long_n, aligned, days):
+def prior_scores(rmse, bias, long_bias, n, long_n, aligned, days, outer=180):
     """Station × model × lead. Subtract nested signed-error sums before rounding."""
     # Estimate cadence separately for each model/lead, using positive Bias counts.
     import warnings
@@ -102,7 +103,7 @@ def prior_scores(rmse, bias, long_bias, n, long_n, aligned, days):
         twice = np.nanmedian(np.where(n > 0, n, np.nan), axis=0) * 2
     typical = np.nan_to_num(twice).astype(np.int64)
     denominator = 200 * days
-    floor = np.maximum(1, (typical * (180-days) * PRIOR_COVERAGE_PERCENT
+    floor = np.maximum(1, (typical * (outer-days) * PRIOR_COVERAGE_PERCENT
                            + denominator-1) // denominator)
     prior_n = long_n.astype(np.int64) - n
     ok = (aligned & (n > 0) & (prior_n >= floor) & np.isfinite(long_bias)
@@ -134,16 +135,21 @@ def add_prior_scores(df, values, counts, flags, windows, leads):
         ends[metric] = dates.reshape(*values.shape[:2], len(windows), len(leads))
     bias, rmse = block('Bias', values), block('RMSE', values)
     n, nr = block('Bias', counts), block('RMSE', counts)
-    k = windows.index(180)
     for j, w in enumerate(windows):
-        if w not in (7, 14, 30, 90):
+        if w not in RECENT_WINDOWS:
             continue
-        end = ends['Bias'][:, :, j]
-        aligned = ((end >= 0) & (end == ends['Bias'][:, :, k]) & (end == ends['RMSE'][:, :, j])
-                   & (n[:, :, j] == nr[:, :, j]))
-        scores = prior_scores(rmse[:, :, j], bias[:, :, j], bias[:, :, k],
-                              n[:, :, j], n[:, :, k], aligned, w)
-        for metric, score in zip(PRIOR_METRICS, scores):
+
+        def fit(outer):
+            k = windows.index(outer)
+            end = ends['Bias'][:, :, j]
+            aligned = ((end >= 0) & (end == ends['Bias'][:, :, k]) & (end == ends['RMSE'][:, :, j])
+                       & (n[:, :, j] == nr[:, :, j]))
+            return prior_scores(rmse[:, :, j], bias[:, :, j], bias[:, :, k],
+                                n[:, :, j], n[:, :, k], aligned, w, outer)
+
+        per_lead, pooled = fit(180)
+        recent = per_lead if RECENT_WINDOWS[w] == 180 else fit(RECENT_WINDOWS[w])[0]
+        for metric, score in zip(PRIOR_METRICS, (per_lead, pooled, recent), strict=True):
             block(metric, values)[:, :, j] = score
             block(metric, counts)[:, :, j] = nr[:, :, j]
             block(metric, flags)[:, :, j] = np.where(
@@ -211,7 +217,7 @@ def build_scores(out: Path, cache: Path, *, intermediate=False):
                 period_end=fmt_d(period_end), period_start_max=fmt_d(pstart), period_start_180=fmt_d(pstart),
                 units={'temperature_2m': 'degC', 'precipitation_amount': 'mm/day'},
                 stations=[stations[s] for s in ids], registry=registry(models),
-                schema=2, prior_coverage_percent=PRIOR_COVERAGE_PERCENT, statistics_sha256=digest, baseline_coverage_percent=BASELINE_COVERAGE_PERCENT)
+                schema=2, recent_windows=RECENT_WINDOWS, prior_coverage_percent=PRIOR_COVERAGE_PERCENT, statistics_sha256=digest, baseline_coverage_percent=BASELINE_COVERAGE_PERCENT)
     # The baseline step reads the unfiltered station cube. Never re-average
     # the already matched regional summaries or rounded station exports.
     np.savez(cache / 'scores_arrays.npz', values=values, counts=counts, flags=flags,

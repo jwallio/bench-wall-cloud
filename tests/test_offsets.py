@@ -34,6 +34,35 @@ class OffsetTests(unittest.TestCase):
                 for result in prior_scores(b, b, b, n, n+earlier, n > 0, days):
                     np.testing.assert_array_equal(np.isfinite(result), [[[True, False]]])
 
+    def test_recent_nesting_and_floor(self):
+        days = [7, 14, 30, 90, 180]
+        shape = (1, 1, len(VM)*5)
+        v, n, flags = np.full(shape, np.nan), np.full(shape, -1), np.zeros(shape, np.uint8)
+        def cells(metric):
+            i = VM.index(('temperature_2m', metric))*5
+            return slice(i, i+5)
+        # Day 1 is the newest observation. Recompute each shifted RMSE directly.
+        errors = np.arange(1, 181, dtype=float)
+        records = []
+        for metric in ('RMSE', 'Bias'):
+            sl = cells(metric)
+            n[0,0,sl] = days
+            v[0,0,sl] = [np.sqrt(np.mean(errors[:w]**2)) if metric=='RMSE'
+                         else np.mean(errors[:w]) for w in days]
+            records.extend(dict(variable='temperature_2m', metric=metric, cell=i,
+                                sid=0, mid=0, max_valid=180) for i in range(sl.start, sl.stop))
+        add_prior_scores(pl.DataFrame(records), v, n, flags, days, [0])
+        recent = v[0,0,cells('RMSE_recent')]
+        for j, (w, outer) in enumerate([(7,30), (14,90), (30,90), (90,180)]):
+            expected = np.sqrt(np.mean((errors[:w]-np.mean(errors[w:outer]))**2))
+            self.assertEqual(round(recent[j]*1000), round(expected*1000))
+            earlier = np.array([[[outer-w-1, outer-w]]])
+            counts = np.full_like(earlier, 2*w)
+            b = np.ones_like(counts, dtype=float)
+            score, _ = prior_scores(b, b, b, counts, counts+earlier, counts>0, w, outer)
+            np.testing.assert_array_equal(np.isfinite(score), [[[False, True]]])
+        self.assertTrue(np.isnan(recent[-1]))
+
     def test_prior_floor_and_missing_counts(self):
         # 30 days of 10 samples/day leave 150 days, at least 750 earlier samples.
         n = np.full((1, 1, 5), 300)

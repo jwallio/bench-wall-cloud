@@ -19,7 +19,8 @@
 <label>Lead<select id="day"></select></label>
 <label id="fieldLabel">Score<select id="field"><option value="temp">Temperature RMSE</option><option value="mae">Temperature MAE</option><option value="rain">Precipitation MAE</option></select></label>
 <label id="fitLabel">Offset estimate<select id="fit">
-<option value="RMSE_prior">Out-of-sample · by lead</option>
+<option value="RMSE_recent">Recent training · by lead</option>
+<option value="RMSE_prior">Full prior history · by lead</option>
 <option value="RMSE_pool">Out-of-sample · pooled leads</option>
 <option value="RMSE_bc">Dynamical · retrospective</option>
 </select></label>

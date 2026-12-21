@@ -32,18 +32,19 @@ GitHub Actions (daily, ~3 min)                       Cloudflare
   (~200 MB) and the compiled kernel. Daily runs re-read only the current year.
 - `pipeline/matching.py` builds the schema 5 registry and station sets. Raw single runs, ensembles and
   station-trained products rank separately. See the [methodology](site/methodology/index.html).
-- `dist/` contains the site and generated files. The December 20 fixture uses about 168 MB for generated data,
+- `dist/` contains the site and generated files. The December 20 fixture uses about 176 MB for generated data with recent training,
   including gzip-compressed regional support files loaded on demand.
 
 ## Local verification
 
 Run `python -m unittest discover -s tests -v` and `node --check site/app.js`. Run
-`node tests/scorecard.cjs .cache/offset/data` against the pinned schema 5 build. The snapshot checks need
+`node tests/scorecard.cjs .cache/recent/data` against the pinned schema 5 build. The snapshot checks need
 the untracked inputs and outputs described in [Phase 1 verification](docs/phase1-verification.md).
-Keep `.cache/verified` and `.cache/phase3-revised` frozen. Copy `statistics.parquet`, `stations.csv` and `obs/` from `.cache/inputs` to `.cache/offset-inputs`. For an offline build, set `BENCH_OFFLINE=1` and run
-`python pipeline/bench.py all --cache .cache/offset-inputs --out .cache/offset/data`. The [coverage and horizon audit](docs/phase1-audit.md)
+Keep `.cache/verified`, `.cache/phase3-revised` and `.cache/offset/data` frozen. Copy `statistics.parquet`, `stations.csv` and `obs/` from `.cache/inputs` to `.cache/recent-inputs`. For an offline build, set `BENCH_OFFLINE=1` and run
+`python pipeline/bench.py all --cache .cache/recent-inputs --out .cache/recent/data`. The [coverage and horizon audit](docs/phase1-audit.md)
 describes the earlier combined station set. The current rankings match stations within each forecast class.
 
+Run `node scripts/compare_training.cjs .cache/recent/data --detail` to replay the [training comparison](docs/offset-audit.md#recent-training).
 See the [summary-based offset audit](docs/offset-audit.md) for validation, coverage and preview checks.
 The [case archive design](docs/phase4-availability.md) is parked. The corrected scores use only scorecard statistics.
 

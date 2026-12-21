@@ -20,7 +20,7 @@ nav{display:flex;gap:8px 18px;flex-wrap:wrap;font-size:15px}ul,ol{padding-left:2
 </head>
 <body>
 <header><div><a href="../">← Model Verification Bench</a>
-<h1>Verification methodology</h1><p>Version 3.2 · December 20, 2026 · Data schema 5</p></div></header>
+<h1>Verification methodology</h1><p>Version 3.3 · December 20, 2026 · Data schema 5</p></div></header>
 <main>
 <p>Bench asks how forecasts differ at observing stations, how much a steady offset might explain, and how consistently a difference appears across locations. A lower average error alone cannot answer all three questions.</p>
 <nav aria-label="On this page"><a href="#observations">Observations</a><a href="#classes">Forecast classes</a><a href="#matching">Station sets</a><a href="#references">References</a><a href="#skill">Skill</a><a href="#consistency">Consistency</a><a href="#experiments">Experiments</a></nav>
@@ -50,10 +50,17 @@ nav{display:flex;gap:8px 18px;flex-wrap:wrap;font-size:15px}ul,ol{padding-left:2
 <h2 id="references">Reference forecasts and offsets</h2>
 <p>Bench requires at least 75% of the expected hourly temperatures or six-hour rain bins for a reference score. This allows gaps while requiring most of the window. Climatology uses the same UTC hour within 15 calendar days either side of the target date in the previous ten complete years, with at least ten observations. Its mean supplies the point forecast and the historical sample supplies CRPS. Persistence repeats the observation from 24 × (lead day + 1) hours earlier.</p>
 <p>For equitable threat score (ETS) and Heidke skill score (HSS), climatology is a <strong>chance reference (0 by definition)</strong>. When neither forecast nor observation has any wet bins, a measured event score is undefined. Bench retains the sample count and uses matching undefined frequency bias to identify dry cases in the upstream data. A dash can also indicate insufficient data or another undefined score.</p>
-<p><strong>Offset-corrected RMSE</strong> uses a separate offset for each station, model and lead by default. Bench subtracts the scored portion from the 180-day signed-error sum. A 7, 14, 30 or 90-day score leaves 173, 166, 150 or 90 earlier days for fitting. The full 180-day score leaves none.</p>
-<p class="formula">c = (n₁₈₀ × Bias₁₈₀ − n<sub>W</sub> × Bias<sub>W</sub>) / (n₁₈₀ − n<sub>W</sub>)<br>
+<p><strong>Offset-corrected RMSE · v3.3.</strong> Bench fits a separate offset for each station, model and lead. The default uses recent training for every model. Counting backward from the last valid day as day 1, we subtract the scored window W from an enclosing window H.</p>
+<ul>
+<li>7 days scored → days 8–30 for training (23 days).</li>
+<li>14 days scored → days 15–90 (76 days).</li>
+<li>30 days scored → days 31–90 (60 days).</li>
+<li>90 days scored → days 91–180 (90 days).</li>
+</ul>
+<p>Full prior history and pooled leads always use H = 180. No earlier observations remain for a 180-day score. On the December 20 snapshot, recent training reduced average RMSE relative to full history by 0.85% nationally and 0.64% in NC. It increased NC 30-day RMSE by 0.18%. These comparisons use identical stations within each model and window, averaging leads, windows and then eligible models equally. The windows overlap and the same data informed our choice. Results may differ in another season.</p>
+<p class="formula">c = (n<sub>H</sub> × Bias<sub>H</sub> − n<sub>W</sub> × Bias<sub>W</sub>) / (n<sub>H</sub> − n<sub>W</sub>)<br>
 Corrected MSE = RMSE<sub>W</sub>² − 2c × Bias<sub>W</sub> + c²</p>
-<p>The counts come from Bias. We require matching last valid dates, matching scored Bias and RMSE counts, and a positive earlier count at least half the expected number for that model and lead. Expected count is the national median positive Bias count in the scored window multiplied by (180 − W) / W. This allows different forecast schedules. We drop unsupported leads from the pooled fit and require the same coverage for the scored lead. Pooling divides the sum of earlier signed errors across supported leads by their total earlier count.</p>
+<p>The counts come from Bias. We require matching last valid dates, matching scored Bias and RMSE counts, and a positive earlier count at least half the expected number for that model and lead. Expected count is the national median positive Bias count in the scored window multiplied by (H − W) / W. This allows different forecast schedules. We drop unsupported leads from the pooled fit and require the same coverage for the scored lead. Pooling divides the sum of earlier signed errors across supported leads by their total earlier count.</p>
 <p>The identity is exact for a constant shift if the shorter sample is nested in the longer one. Summaries cannot verify individual case membership. This is out-of-sample by valid time. Some forecasts near the boundary may have been issued before the last training observation was available. The archive does not identify operational model changes within these windows. A shifted MAE cannot be recovered from these summaries because the individual signed errors are unavailable.</p>
 <p><strong>Offset-corrected (retrospective)</strong> model scores remove a station’s 180-day mean forecast error pooled across leads. Daily updates can include observations in the scored period. These scores show how a constant adjustment affected past errors. They cannot establish the improvement available at issue time.</p>
 <p>Bench fits its own baseline offsets on the preceding 180 days, strictly before each scoring window, pooling leads and using unfilled training observations. The fit requires 75% coverage. Because the training cutoffs differ, corrected views omit both reference forecasts and their skill curves.</p>

@@ -29,6 +29,22 @@ The [methodology](../site/methodology/index.html#references) gives the formula. 
 
 These totals precede regional screening. The 180-day score has no earlier training data. A missing or inconsistent input cannot silently become a zero offset. The pooled estimator sums earlier errors and counts over supported leads. Station scores retain scored sample counts. The test separates valid times, with no guarantee of real-time availability before each issue. Shifted MAE cannot be inferred from the summaries.
 
+## Recent training
+
+The local v3.3 default uses the recent schedule for every model, fitting each lead separately. Full history, pooled leads and retrospective scores remain available. The US mean RMSE determined the choice. NC provides a regional check. Positive percentages below are reductions relative to the v3.2 full-history rule.
+
+| Window | Earlier days used | US models | US reduction | NC models | NC reduction |
+|---|---|---:|---:|---:|---:|
+| 7 | 8–30 | 6 | 2.40% | 11 | 2.54% |
+| 14 | 15–90 | 6 | 1.42% | 11 | 0.96% |
+| 30 | 31–90 | 6 | 1.04% | 10 | −0.18% |
+| 90 | 91–180 | 10 | 0.00% | 12 | 0.00% |
+| All | Available windows by model | 10 | 0.85% | 15 | 0.64% |
+
+For each model and window, require ≥90% coverage at every raw lead for raw RMSE, Bias and both fits. Use one station intersection for those four inputs across leads. The 50% prior threshold scales with the actual length of each training interval. Average station MSE, take its square root, then average the resulting RMSE equally across leads, available windows and finally models. Compute the percentage reduction from those averages. Overall US RMSE fell from 2.5847 to 2.5628 °C and NC from 2.3079 to 2.2931 °C. The 90-day inputs coincide by construction.
+
+Only AIFS Single, AIFS ENS, IFS ENS, GEFS, GFS and WeatherNext 2 qualified in the shorter national comparisons. All six improved on each of those three windows. Individual NC results varied. The windows overlap and represent one end date, so this selection is exploratory. It has no independent seasonal validation. Run `node scripts/compare_training.cjs .cache/recent/data --detail` for model-level station counts and scores.
+
 ## Cloudflare preview
 
 The [offsets preview](https://offsets-bench-wall-cloud-preview.jlwall33.workers.dev) serves the approved v3.2 package and regional RMSE changelog. The separate `wrangler.preview.jsonc` uses `dist/`, Worker `bench-wall-cloud-preview`, an empty previews block and no custom routes. Wrangler 4.161.0 created the preview with `wrangler preview --config wrangler.preview.jsonc --name offsets --ignore-base-config`. The production Worker kept the same deployment and version at 100% traffic. Seven representative responses matched local SHA-256 digests, including the methodology and NC support file.

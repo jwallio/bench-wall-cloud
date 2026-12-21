@@ -114,7 +114,7 @@ function render(){
  const value=x=>offset?fmt(x.value)+'%':signed(x.value);
  $('question').textContent=offset?'Does an offset improve '+name+'?':ens?left+' and '+right+' · point and probability scores':left+' vs '+right;
  $('explain').textContent=offset?'Systematic share describes historical error. '+(selection.earlier?
-     'The correction uses the '+(180-selection.days)+' days before this window, '+(selection.fit==='RMSE_pool'?'pooling samples across supported leads.':'fitting each lead separately.'):
+     'The correction uses the '+((selection.fit==='RMSE_recent'?meta.recent_windows[selection.days]:180)-selection.days)+' days before this window, '+(selection.fit==='RMSE_pool'?'pooling samples across supported leads.':'fitting each lead separately.'):
      'Dynamical’s retrospective correction pools 180 days across leads and can include scored observations.'):
    ens?'Compare both point forecasts by MAE. The value of probabilistic information compares ensemble CRPS with the single run’s MAE. This favors the ensemble by construction because only it can express uncertainty. A fairer comparison would also fit a probability distribution to the single run.':
    pair[2]+'. '+metric+' difference is the first forecast minus the second. Negative values favor '+left+'.';
@@ -245,7 +245,8 @@ async function start(){
  if(['temp','mae','rain'].includes(q.get('field')))$('field').value=q.get('field');
  $('omit').checked=q.get('omit')==='1';
  if(q.get('contrast')==='probability')$('contrast').value='probability';
- if(['RMSE_prior','RMSE_pool','RMSE_bc'].includes(q.get('fit')))$('fit').value=q.get('fit');
+ if(!meta.recent_windows)$('fit').querySelector('[value="RMSE_recent"]').remove();
+ if([...$('fit').options].some(o=>o.value===q.get('fit')))$('fit').value=q.get('fit');
  configure(q.get('choice'));
  document.querySelector('nav').onclick=e=>{if(e.target.dataset.mode){mode=e.target.dataset.mode;configure();update()}};
  $('controls').onchange=update;$('contrast').onchange=update;$('omit').onchange=()=>{const url=new URL(location.href);url.searchParams.set('omit',+$('omit').checked);history.replaceState(null,'',url);renderDifficulty()};$('search').oninput=renderStations;

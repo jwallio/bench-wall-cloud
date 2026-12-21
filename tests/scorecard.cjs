@@ -76,6 +76,14 @@ const checks = `
  assert.equal(fmt(series(scope().obj,g)[1]),'2.24');
  assert($('#tiernote').textContent.includes('90 prior days'));
  assert(!fixed.rows.Climatology);
+ if(META.recent_windows){
+   S.m='RMSE_recent';configureModels(META);await prepare(scope());renderHead();
+   assert(!MS.some(m=>m.base));
+   assert.equal(fmt(series(scope().obj,g)[1]),'2.24');
+   S.w=7;await prepare(scope());renderHead();
+   assert($('#tiernote').textContent.includes('23 prior days'));
+   S.w=90;
+ }
  S.m='RMSE_pool';configureModels(META);await prepare(scope());renderHead();
  assert($('#tiernote').textContent.includes('pooled across leads'));
  S.m='MAE';configureModels(META); S.w=7; S.lead=6;await prepare(scope());
