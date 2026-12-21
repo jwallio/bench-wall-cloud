@@ -9,19 +9,19 @@ const BenchData=((Verify)=>{
  function summary(ds,id,d,indices){
    const row=ds.rows[id];
    if(!row)return null;
-   let terms=0,samples=0,n=0;
+   let terms=0,absolute=0,samples=0,n=0;
    const values=[];
    for(const i of indices){
      if(!row.valid(i,d))continue;
      const v=row.tick(i,d);
      n++;terms+=ds.rms?v*v:v;samples+=row.count(i,d);
      if(ds.metric==='FrequencyBias')values.push(v);
-     if(ds.metric==='Bias')values.push(Math.abs(v));
+     if(ds.metric==='Bias')absolute+=Math.abs(v);
    }
    if(!n)return null;
    const center=ds.metric==='FrequencyBias'?median(values):ds.rms?Math.sqrt(terms/n):terms/n;
    return {id,n,samples,terms,value:center/ds.scale,
-     typical:ds.metric==='Bias'?median(values)/ds.scale:null};
+     typical:ds.metric==='Bias'?absolute/n/ds.scale:null};
  }
  function loss(metric,x){
    if(metric==='FrequencyBias')return x>0?Math.max(x,1/x):Infinity;
@@ -55,10 +55,11 @@ const BenchData=((Verify)=>{
    const eligible=candidates.filter(id=>id!==partial&&enough(id));
    const excluded=candidates.filter(id=>!eligible.includes(id));
    const required=eligible.slice();
-   if(reference&&ds.rows[normal]?.leads.length&&enough(normal))required.push(normal);
+   const corrected=ds.metric.endsWith('_bc')||ds.metric.startsWith('RMSE_');
+   if(!corrected&&reference&&ds.rows[normal]?.leads.length&&enough(normal))required.push(normal);
    const shared=eligible.length?indices.filter(i=>required.every(id=>days(id).every(d=>ds.rows[id].valid(i,d)))):[];
    const rows={};
-   for(const id of [...eligible,normal,persist]){
+   for(const id of corrected?eligible:[...eligible,normal,persist]){
      if(!ds.rows[id])continue;
      rows[id]=ds.leads.map(d=>day!==null&&d!==day?null:summary(ds,id,d,shared));
    }

@@ -55,11 +55,11 @@ const GUIDE={temperature_2m:[
 precipitation_surface:[
  ['ETS',1,'Rain/no-rain skill','Equitable threat score: how well wet 6-hour periods (0.1 mm/h or more) were forecast, after removing the hits a random forecast would get.','−1/3 to 1. 0 is no skill, 1 is perfect; higher is better.','Start here. The standard skill score for whether it rains.'],
  ['FrequencyBias',1,'Rains too often or too rarely','Number of forecast wet periods ÷ number of observed wet periods.','1 is perfect. Above 1 forecasts rain too often; below 1, too rarely.','Read it next to ETS. A model can lift ETS by forecasting rain too often, and this shows it.'],
- ['FSS',2,'Near-miss credit','Fractions skill score: compares how much of a surrounding area is wet, so rain forecast slightly in the wrong place still earns partial credit.','0 to 1; higher is better.','Fairer to high-resolution models (HRRR, RRFS, REFS), whose sharp storms get punished twice by point scores when slightly misplaced.'],
+ ['FSS',2,'Spatial fractions · under review','Compares wet fractions in a neighbourhood.','Higher is better.','The archive does not specify the neighbourhood for point stations.'],
  ['HSS',2,'Wet and dry skill','Heidke skill score: credit for correct wet and correct dry forecasts, beyond chance.','−1 to 1. 0 is no skill; higher is better.','Like ETS but also rewards correctly calling dry periods. Useful in dry seasons or climates.'],
  ['Bias',2,'Too wet or too dry','Average forecast − observed rain rate, per day. Positive means too wet overall.','0 is perfect; closer to 0 is better.','Checks whether a model\'s totals run wet or dry over the window.'],
  ['MAE',2,'Rain amount error','Average size of the rain-rate miss, per day.','0 is perfect; lower is better.','Use with care: most 6-hour periods are dry, so smooth forecasts that drizzle a little everywhere can score well here while missing the real storms.'],
- ['CRPS',2,'Ensemble rain accuracy','Scores the spread of ensemble rain forecasts against what fell. For single-run models it equals MAE.','0 is perfect; lower is better.','Use when comparing ensembles as probability forecasts of rain amount.']]};
+ ['CRPS',2,'Ensemble rain accuracy · under review','Scores the distribution of six-hour rain rates.','Lower is better.','Member-level scoring remains unverified.']]};
 const gfor=(v,m)=>(GUIDE[v]||[]).find(g=>g[0]===m);
 const VARL={temperature_2m:'2-m temperature',precipitation_surface:'precipitation'};
 const S={tier:'raw',lmode:'abs',region:'us',_st:null,v:'temperature_2m',m:'MAE',w:90,lead:1,units:'us',ref:'NOAA GFS',mapModel:'NOAA GFS',station:null,shown:new Set(),hover:null,group:'all',scmode:'score'};
@@ -436,7 +436,7 @@ function caseTable(){const o=CASE.fields[0].grid,m=caseMask(o),us=S.units==='us'
  $('#casetbl').innerHTML=`<thead><tr><th></th>${cols.map(c=>`<th>${c[1]}</th>`).join('')}</tr></thead><tbody><tr class="baserow"><td>MRMS (observed)</td><td>${cols[0][2](ob.mean)}</td><td>${cols[1][2](ob.max)}</td><td colspan="5"></td></tr>${rows.map(([f,st])=>`<tr><td>${esc(f.label)}</td>${cols.map(c=>`<td class="${bestOf(c[0])===f?'best':''}">${c[2](st[c[0]])}</td>`).join('')}</tr>`).join('')}</tbody>`;
  const gc=CASE.gauge_check;$('#casegauge').textContent=gc?`Check on MRMS: at ${gc.n} ${R.name} ASOS stations, its storm totals correlate ${gc.r.toFixed(2)} with the airport rain gauges (station average ${us?inch(gc.mean_gauge).toFixed(2)+' in':gc.mean_gauge.toFixed(2)+' mm'} gauged vs ${us?inch(gc.mean_mrms).toFixed(2)+' in':gc.mean_mrms.toFixed(2)+' mm'} MRMS).`:''}
 function renderFocus(){const f=$('#focus');if(S.station){const st=STI[S.station];f.innerHTML=`<b>${esc(stName(S.station))}</b><div class="note">${esc(st?st.county+' County · '+st.lat.toFixed(2)+'°, '+st.lon.toFixed(2)+'°':'')}</div><div class="note">The scorecard and charts below show this station only.</div><button id="unfocus">Back to the ${esc(REG[S.region].name)} average</button>`;$('#unfocus').onclick=()=>{S.station=null;renderAll()}}
- else f.innerHTML=`<div class="note">${R&&R.conus?'Each state uses its own station set. The national comparison uses the geographic coverage shown in the header.':hasSt()?`Click a station to inspect its scores. The regional ranking and each reference comparison can use different station sets.`:'Scores are averages over this state\'s scored ASOS stations.'}</div>`}
+ else f.innerHTML=`<div class="note">${R&&R.conus?'Each state uses its own station set. The header describes the top ranking’s geographic coverage.':hasSt()?`Click a station to inspect its scores. The regional ranking and each reference comparison can use different station sets.`:'Scores are averages over this state\'s scored ASOS stations.'}</div>`}
 function renderStrip(){const host=$('#stripfig');let units=[],label;
  if(R&&R.conus){units=Object.keys(STATES).filter(a=>a!=='US').map(a=>({id:a,name:a,obj:STATES[a],kind:'state',abbr:a}));label='state'}
  else if(hasSt()){const g=curGroup();units=Object.keys(NC).filter(id=>!g||g.ids.includes(id)).map(id=>({id,name:stName(id),obj:NC[id],kind:'station'}));label='station'}
@@ -543,7 +543,7 @@ async function renderAll(){
 function setLead(i){S.lead=i;$('#drawerDay').value=i;$$('#lead button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.i===i));renderAll()}
 function fillMetric(){const have=new Set(VM.filter(([v])=>v===S.v).map(([,m])=>m)),g=GUIDE[S.v].filter(x=>have.has(x[0]));if(!have.has(S.m))S.m=g[0][0];
  const opt=x=>`<option value="${x[0]}"${x[0]===S.m?' selected':''}>${esc(MET[x[0]].l)}${x[0].includes('_')?'':' · '+esc(x[2])}</option>`;
- $('#metric').innerHTML=`<optgroup label="Recommended">${g.filter(x=>x[1]===1).map(opt).join('')}</optgroup><optgroup label="For specific questions">${g.filter(x=>x[1]===2).map(opt).join('')}</optgroup>`}
+ $('#metric').innerHTML=`<optgroup label="Recommended">${g.filter(x=>x[1]===1).map(opt).join('')}</optgroup><optgroup label="More scores for specialists">${g.filter(x=>x[1]===2).map(opt).join('')}</optgroup>`}
 function choose(v,m){
  S.v=v;S.m=m;
  $$('#var button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===v));
@@ -579,6 +579,8 @@ function refreshCatalogue(){
  $$('#lmode button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.l===S.lmode));
 }
 async function setRegion(id,keepStation){++revision;const reg=REG[id]||REG.us;S.region=reg.id;if(!keepStation)S.station=null;$('#region').value=reg.id;
+ R=null;$('main').hidden=true;$('#stat').hidden=true;$('#title').textContent='Loading '+reg.name+'…';
+ $('#subtitle').textContent=$('#finding').textContent=$('#tiernote').textContent='';
  $('#map').innerHTML='<p class="msg">Loading the map…</p>';
  NC={};
  try { await loadSupport(reg.conus?'US':reg.abbr) }
@@ -636,8 +638,8 @@ function wire(){
   'For precipitation, forecasts and observations are first averaged to 6-hour rates, shown here per day. A "wet" period is a 6-hour mean rate of 0.1 mm/h or more; ETS, HSS, frequency bias and FSS count wet and dry periods.',
   'Ensemble means describe the average prediction. CRPS uses individual members. Bench estimates a temperature offset from earlier valid times, separately by lead or pooled. Dynamical’s retrospective scores can include scored observations. Corrected views omit references.',
   'Short-range models stop early because dynamical.org only scores lead days a model covers completely: HRRR and HRDPS (48 h) through day 1, RRFS ENS and REFS (60 h) through day 1, RRFS (84 h) through day 2.',
-  'Regional scores give equal weight to stations. Models with at least 90% coverage in the same class share a station set. Partial scores use their available stations. Each comparison uses only stations shared by the two forecasts.',
-  'All lead curves use one station intersection. Consistency uses state or climate division differences weighted by station count. Nearby units can still share weather.',
+  'Regional scores give equal weight to stations. The top ranking uses a common set across all eligible classes and leads. The scorecard also screens unusually sparse samples. Each comparison uses only stations shared by the two forecasts.',
+  'Ranked forecasts use one station intersection across leads. Persistence can vary by lead. Consistency uses state or climate division differences weighted by station count. Nearby units can still share weather.',
   'Climatology and persistence are reference forecasts this site scores itself from the same ASOS observations (dynamical.org\'s archive on Source Cooperative), with the same hourly binning, 6-hour precipitation averages and windows. Climatology is the average of the last 10 complete years at that hour within 15 days of the date, given only where at least 10 such observations exist (CRPS uses them all as an ensemble). Persistence repeats the observation from the same hour on the last full day before the forecast was issued.',
   'Skill vs climatology is 1 − MSE ÷ climatology MSE for RMSE, and 1 − score ÷ climatology score for MAE and CRPS. ETS and HSS are already skill scores against chance.',
   'Terrain groups split a state\'s stations by elevation: North Carolina by its physiographic regions (Coastal Plain below 90 m, Piedmont 90–450 m, Mountains above 450 m), other states into thirds.',

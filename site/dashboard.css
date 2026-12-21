@@ -21,6 +21,7 @@ body .band{max-width:1420px;padding-inline:clamp(16px,4vw,56px)}
 :is(#desk,#drawer,.overview) button:disabled{cursor:default;opacity:.62}
 .classTabs{display:inline-flex;background:var(--wc-surface);padding:4px;border-radius:12px;gap:3px;border:var(--edge)}
 #desk .classTabs button,.overview .classTabs button{border-color:transparent;background:transparent;padding:6px 14px}
+:is(#desk,.overview) .classTabs button[aria-pressed=true]{background:var(--wc-selected);color:var(--wc-on-selected);box-shadow:inset 0 0 0 1px var(--wc-interactive);text-decoration:underline;text-underline-offset:4px}
 .classTabs button[aria-pressed=false]:hover{box-shadow:inset 0 0 0 1px var(--wc-interactive)}
 .verdict{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,28%);gap:32px;align-items:center}
 #desk #stat{display:grid;gap:6px;padding:20px 22px;background:var(--wc-raised);border:var(--edge);border-radius:16px;color:var(--wc-secondary);font-size:15px}

@@ -28,8 +28,10 @@ const Dashboard=(()=>{
    ranked=B.ranking(data,set,ctx.lead,ctx.tier,ctx.shown);
    const {pair,clear}=B.verdict(data,set,ranked,ctx.lead);
    const [a,b]=ranked,ref=current('Climatology');
+   const gap=b?Math.abs(a.value-b.value):0;
    const date=new Date(ctx.meta.period_end+'T12:00:00Z').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
-   const area=scope.kind==='us'?'United States':scope.name;
+   const outside=['AK','HI','PR'].filter(code=>set.indices.some(i=>ctx.meta.stations[i].state===code));
+   const area=scope.kind!=='us'?scope.name:!set.n?'United States':outside.length?'United States including '+outside.join(', '):'United States (CONUS)';
    const field=ctx.v===temp?'2-m temperature':'Precipitation';
    const when=ctx.lead===0?'in the first 24 hours':ctx.lead===1?'one day ahead':ctx.lead+' days ahead';
    $('subtitle').textContent=[area,field,'last '+ctx.w+' days','verified through '+date].join(' · ');
@@ -40,7 +42,9 @@ const Dashboard=(()=>{
    $('finding').textContent=!a?'Try another class, window or lead day.':
      !b?'A comparison needs a second eligible forecast.':
      (metric.b==='target'?name(a.id)+' scores '+score(a.value)+' and '+name(b.id)+' scores '+score(b.value)+'.':
-     name(a.id)+' and '+name(b.id)+' differ by '+score(Math.abs(a.value-b.value))+'.')+
+     fmt(a.value)===fmt(b.value)?'Both scores round to '+score(a.value)+'.':
+     Number(fmt(gap))===0?name(a.id)+' scores '+score(a.value)+' and '+name(b.id)+' scores '+score(b.value)+'.':
+     name(a.id)+' and '+name(b.id)+' differ by '+score(gap)+'.')+
      (clear?' Consistent advantage across '+pair.units+(data.national?' states.':' climate divisions.'):
       pair?.units>=5?' The regional comparison is inconclusive.':' Too few geographic areas to confirm a lead.');
    const notes=[];
@@ -79,7 +83,7 @@ const Dashboard=(()=>{
    return rows.map(r=>{
      const end=position(r.value),id=r.id,base=registry[id].reference;
      const tag=r.note??(tags?tierLabel[registry[id].tier]:registry[id].category);
-     const typical=r.typical!=null?' · Median |bias| '+score(r.typical,v,m):'';
+     const typical=r.typical!=null?' · Mean |bias| '+score(r.typical,v,m):'';
      const tick=ref&&ref.n===r.n&&ref.value>=0&&!centered?`<em style="left:${position(ref.value)}%"></em>`:'';
      return `<div class="scoreRow${base?' reference':''}" title="${sample(r)}">
        <span class="badge${r.rank===1?' first':''}">${r.rank??(base?'ref':'–')}</span>
@@ -91,7 +95,7 @@ const Dashboard=(()=>{
  }
  function board(){
    const {lead:d,v,m}=state;
-   const ref=current('Climatology'),pers=current('Persistence');
+   const ref=current('Climatology'),pers=state.shown.has('Persistence')&&current('Persistence');
    const partial=set.excluded.filter(selected).map(id=>{
      const other=ranked[0]?.id;
      const {left,right}=B.partialPair(data,set,id,other,d);
@@ -99,12 +103,12 @@ const Dashboard=(()=>{
    }).filter(Boolean);
    const ended=B.products(data,state.tier).filter(id=>selected(id)&&data.rows[id].leads.at(-1)<d);
    const rows=[...ranked,...partial];
-   if(ref)rows.push({...ref,note:(chance()?'Zero by definition':'10-year average for this date and hour')+' · '+num(ref.n)+' airports'});
+   if(ref&&state.shown.has('Climatology'))rows.push({...ref,note:(chance()?'Zero by definition':'10-year average for this date and hour')+' · '+num(ref.n)+' airports'});
    if(pers)rows.push({...pers,note:`Same hour ${d+1} day${d?'s':''} earlier · own subset of ${num(pers.n)} airports`});
-   const display=bars(rows,ref,v,m,state.tier==='all');
+   const display=bars(rows,state.shown.has('Climatology')?ref:null,v,m,state.tier==='all');
    const expand=ranked.length>6;
    const hint=m==='Bias'?'Left of zero is low. Right is high.':m==='FrequencyBias'?'Median across airports. Equal distances from 1 show reciprocal ratios.':
-    ref&&!chance()?'The tick marks the seasonal normal on the same airports.':'All bars use the same scale.';
+    state.shown.has('Climatology')&&ref?.n===set.n&&!chance()?'The tick marks the seasonal normal on the same airports.':'All bars use the same scale.';
    $('board').innerHTML=`<h2>Ranking, Day ${d}</h2><p class="fine">${esc(title(m))} ${unit(v,m)} · ${rule(m)}</p>
      ${display.slice(0,open?ranked.length:Math.min(6,ranked.length)).join('')}
      ${expand?`<button class="more" aria-expanded="${open}">${open?'Show top 6':'Show all '+ranked.length+' forecasts'}</button>`:''}
@@ -117,7 +121,7 @@ const Dashboard=(()=>{
  }
  function plot(){
    const ids=set.eligible.filter(selected),active=ids.filter(id=>!hidden.has(id));
-   const has=id=>set.rows[id]?.some(Boolean);
+   const has=id=>state.shown.has(id)&&set.rows[id]?.some(Boolean);
    const list=[...active,...(has('Persistence')&&persistence?['Persistence']:[]),...(has('Climatology')?['Climatology']:[])];
    const {v,m,lead:d}=state;
    const values=list.flatMap(id=>set.rows[id].filter(Boolean).map(r=>r.value*factor(v,m)));
@@ -147,7 +151,7 @@ const Dashboard=(()=>{
      (has('Climatology')?`<span class="fine">${trace('Climatology')} ${name('Climatology')}</span>`:'');
    const crossed=list.filter(id=>id!=='Climatology').map(id=>{
      const day=set.rows[id].findIndex((r,i)=>{
-       const ref=set.rows.Climatology?.[i];
+       const ref=has('Climatology')&&set.rows.Climatology?.[i];
        return r&&ref&&ref.n===r.n&&B.loss(m,r.value)>B.loss(m,ref.value);
      });
      return day<0?'':name(id)+' falls behind '+name('Climatology').toLowerCase()+' on Day '+day+'.';
@@ -206,9 +210,9 @@ const Dashboard=(()=>{
     ${best?`<a href="${link('offset',best.id)}">Explore systematic error →</a>`:''}</article>`;
  }
  const questions=[
-   [temp,'MAE','How close is it, hour by hour?','The average absolute temperature error. Every hour counts equally.','Everyday forecast accuracy.','An occasional very large miss can get lost in the average.','Hourly'],
+   [temp,'MAE','How close is it, hour by hour?','The average absolute temperature error. Each airport contributes equally.','Everyday forecast accuracy.','An occasional very large miss can get lost in the average.','Hourly'],
    [temp,'RMSE','Does it avoid big misses?','Squaring the misses gives large errors extra weight. The result is converted back to degrees.','Frost, extreme heat and outdoor plans.','A few bad days can change this score. Smoothing can help at longer leads.','Big misses'],
-   [temp,'Bias','Does it run warm or cold?','Average forecast minus observation. Positive means warm.','Spotting a steady temperature offset.','Warm and cold sites can cancel. Median |bias| shows the size of a typical airport’s offset.','Warm / cold'],
+   [temp,'Bias','Does it run warm or cold?','Average forecast minus observation. Positive means warm.','Spotting a steady temperature offset.','Warm and cold sites can cancel. Mean |bias| shows the size of a typical airport’s offset.','Warm / cold'],
    [temp,'RMSE_recent','How good is it after a local correction?','Subtract the earlier average error at each airport and lead, then measure RMSE.','Checking how much an earlier offset actually helped.','The correction can make errors worse. A 180-day score leaves no earlier window.','Corrected'],
    [temp,'CRPS','How useful is the range of outcomes?','CRPS scores the distribution of ensemble members against the observation.','Comparing uncertainty in ensembles.','A narrow spread can miss the observation. A wide spread can be uninformative.','Range'],
    [rain,'ETS','Will it rain when it says it will?','Equitable threat score compares hits, misses and false alarms in wet six-hour periods, allowing for chance.','Rain timing. Zero means chance skill and one is perfect.','A wet period needs at least 0.1 mm/h. The score can be negative.','Rain timing'],
@@ -274,11 +278,11 @@ const Dashboard=(()=>{
    const diagnostic=Analysis.diagnostics(raw,d,state.tier==='all'?'raw':state.tier);
    const moves=diagnostic.after.filter(x=>diagnostic.before.find(y=>x.id===y.id).rank!==x.rank);
    const mountain=B.mountain(raw,d,[aifs,idFor('HRRR'),idFor('RRFS')]);
-   const small=mountain.wins.slice(0,3);
+   const small=mountain.wins.slice(0,4);
    const pairs=Analysis.pairs.map(([left,right,label],index)=>{
      const x=Analysis.comparison(raw,raw,idFor(left),idFor(right)).byDay[d];
      if(!x)return null;
-     const [winner,other,w]=x.value<0?[left,right,x.w]:[right,left,x.lost];
+     const [winner,other,w]=x.value<=0?[left,right,x.w]:[right,left,x.lost];
      return {index,label,winner,other,w,...x};
    }).filter(Boolean).sort((x,y)=>Math.abs(y.value)-Math.abs(x.value));
    const show=pairs.slice(0,4),split=pairs.find(p=>p.split);
@@ -289,7 +293,7 @@ const Dashboard=(()=>{
     <p class="eyebrow">${tag}</p><h3>${question}</h3><p>${esc(finding)}</p>${chart}
     <p class="fine">${caption}</p><a href="${link(mode,choice,field)}">${action} →</a></article>`;
    const pairRows=show.map(p=>`<div class="pairLine"><b>${esc(p.winner)} vs ${esc(p.other)}</b>
-     <small>${measure(Math.abs(p.value))} lower · wins at ${fixed(100*p.w/p.n,1)}% of ${num(p.n)} airports</small>
+     <small>${p.value?measure(Math.abs(p.value))+' lower':'Equal average error'} · wins at ${fixed(100*p.w/p.n,1)}% of ${num(p.n)} airports</small>
      <span class="trackLine"><i style="background:var(--wc-link);width:${100*Math.abs(p.value)/(Math.abs(pairs[0].value)||1)}%"></i></span>
      ${p.split?'<small class="warning">The majority of airports favour the other forecast.</small>':''}</div>`).join('');
    $('insights').innerHTML=`<h2>Why the models differ</h2>
