@@ -119,6 +119,42 @@ const Dashboard=(()=>{
  function trace(id){
    return `<svg width="26" height="12" aria-hidden="true"><path d="M2,6 H24" fill="none" stroke="${color(id)}" stroke-width="3" stroke-linecap="round" stroke-dasharray="${dash(id)}"/></svg>`;
  }
+ let inspectLead,dismissLead;
+ function inspectDays(list,x,y,width){
+   const chart=$('trend'),tip=$('trendTip'),guide=chart.querySelector('.guide');
+   let inspecting=null;
+   function dismiss(){
+     if(inspecting===null)return;
+     inspecting=null;
+     tip.hidden=true;
+     guide.replaceChildren();
+   }
+   function inspect(i){
+     if(i===inspecting)return;
+     inspecting=i;
+     const rows=list.map(id=>set.rows[id][i]).filter(Boolean);
+     const rankedRows=B.order(state.m,rows.filter(r=>!registry[r.id].reference));
+     const ordered=[...rankedRows,...rows.filter(r=>registry[r.id].reference)];
+     guide.innerHTML=`<path d="M${x(i)},8 V234" stroke="var(--wc-secondary)" stroke-dasharray="3 3"/>`+
+       rows.map(r=>`<circle cx="${x(i)}" cy="${y(r.value*factor(state.v,state.m))}" r="4" fill="${color(r.id)}" stroke="var(--wc-surface)" stroke-width="1.5"/>`).join('');
+     tip.innerHTML=`<b>Day ${i} · ${esc(title(state.m))}</b>`+(ordered.map(r=>
+       `<div>${trace(r.id)}<span>${esc(name(r.id))}</span><strong>${score(r.value)}</strong></div>`
+     ).join('')||'<div>No scores plotted</div>');
+     tip.hidden=false;
+     const box=chart.getBoundingClientRect(),anchor=box.left+x(i)*box.width/width;
+     const left=anchor+16+tip.offsetWidth<=innerWidth-8?anchor+16:anchor-16-tip.offsetWidth;
+     tip.style.left=Math.max(8-box.left,left-box.left)+'px';
+     tip.style.top=Math.max(8-box.top,Math.min(innerHeight-box.top-tip.offsetHeight-8,(box.height-tip.offsetHeight)/2))+'px';
+   }
+   chart.onpointerover=e=>{
+     if(e.pointerType==='touch')return;
+     const day=e.target.dataset.day;
+     if(day===undefined)dismiss();else inspect(+day);
+   };
+   chart.onpointerleave=chart.onpointercancel=dismiss;
+   inspectLead=inspect;
+   dismissLead=dismiss;
+ }
  function plot(){
    const ids=set.eligible.filter(selected),active=ids.filter(id=>!hidden.has(id));
    const has=id=>state.shown.has(id)&&set.rows[id]?.some(Boolean);
@@ -128,7 +164,13 @@ const Dashboard=(()=>{
    const high=Math.max(.01,...values),low=Math.min(0,...values);
    const step=10**Math.floor(Math.log10((high-low)/4));
    const gap=Math.ceil((high-low)/4/step)*step,lo=Math.floor(low/gap)*gap,hi=Math.ceil(high/gap)*gap;
-   const width=Math.max(265,Math.round($('trend').clientWidth||500)),x=i=>44+(width-62)*i/9,y=a=>226-206*(a-lo)/(hi-lo);
+   const width=Math.max(265,Math.round($('trend').clientWidth||500)),stride=(width-62)/(data.leads.length-1);
+   const x=i=>44+stride*i,y=a=>226-206*(a-lo)/(hi-lo);
+   // A day owns the area halfway to its neighbours, including its axis label.
+   const targets=data.leads.map(i=>{
+     const left=i?x(i)-stride/2:30,right=i===data.leads.length-1?width:x(i)+stride/2;
+     return `<rect data-day="${i}" x="${left}" width="${right-left}" height="254" fill="transparent"/>`;
+   }).join('');
    const paths=list.map(id=>{
      let line='',points='';
      set.rows[id].forEach((r,i)=>{
@@ -144,7 +186,10 @@ const Dashboard=(()=>{
    $('trend').innerHTML=`<svg viewBox="0 0 ${width} 254" role="img" aria-label="${esc(title(m)+' by lead day. '+list.map(name).join(', '))}">
      <rect x="${x(d)-13}" y="8" width="26" height="226" rx="5" fill="var(--wc-row)"/>
      <g font-size="12" fill="var(--wc-secondary)">${ticks.map(t=>`<path d="M39,${y(t)} H${width-5}" stroke="var(--wc-divider)"/><text x="34" y="${y(t)+4}" text-anchor="end">${+t.toFixed(4)}</text>`).join('')}
-     ${data.leads.map(i=>`<text x="${x(i)}" y="248" text-anchor="middle">${i}</text>`).join('')}</g>${paths}</svg>`;
+     ${data.leads.map(i=>`<text x="${x(i)}" y="248" text-anchor="middle">${i}</text>`).join('')}</g>${paths}
+     <g class="guide" pointer-events="none"></g>
+     ${targets}</svg><div id="trendTip" role="tooltip" hidden></div>`;
+   inspectDays(list,x,y,width);
    $('plotted').textContent='Plotted: '+active.length+' of '+ids.length;
    $('traces').innerHTML=[...ids,...(has('Persistence')?['Persistence']:[])].map(id=>
      `<button class="trace" data-trace="${esc(id)}" aria-pressed="${list.includes(id)}">${trace(id)}${esc(name(id))}</button>`).join('')+
@@ -355,6 +400,22 @@ const Dashboard=(()=>{
  }
  function wire(actions){
    connect(actions);
+   const chart=$('trend');
+   chart.onclick=e=>{
+     const day=e.target.dataset.day;
+     if(day!==undefined)actions.setLead(+day);
+   };
+   $('lead').addEventListener('focusin',e=>{
+     if(e.target.matches('button:focus-visible')){
+       inspectLead?.(+e.target.dataset.i);
+       e.target.setAttribute('aria-describedby','trendTip');
+     }
+   });
+   $('lead').addEventListener('focusout',e=>{
+     e.target.removeAttribute('aria-describedby');
+     dismissLead?.();
+   });
+   document.addEventListener('keydown',e=>{if(e.key==='Escape')dismissLead?.()});
    $('board').onclick=e=>{if(e.target.closest('.more')){open=!open;board();$('board').querySelector('.more')?.focus({preventScroll:true})}};
    $('plotAll').onclick=()=>{hidden.clear();plot()};
    $('plotClear').onclick=()=>{hidden=new Set(set.eligible);persistence=false;plot()};

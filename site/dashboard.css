@@ -54,8 +54,13 @@ body .band{max-width:1420px;padding-inline:clamp(16px,4vw,56px)}
 .scoreRow.reference .trackLine i{border:2px dashed var(--wc-secondary)}
 .overview .aside{padding-top:12px;font-size:14px}
 .overview .more{width:100%;margin-top:12px;color:var(--wc-link)}
-#trend{margin-block:14px 8px}
-#trend svg{width:100%;display:block;overflow:visible}
+#trend{position:relative;margin-block:14px 8px}
+#trend>svg{width:100%;display:block;overflow:visible}
+#trend [data-day]{cursor:pointer}
+#trendTip{position:absolute;width:max-content;z-index:20;pointer-events:none;background:var(--wc-raised);color:var(--wc-primary);border:var(--edge);border-radius:10px;padding:10px 14px;box-shadow:0 4px 16px color-mix(in srgb,var(--wc-primary) 12%,transparent);font-size:14px;line-height:1.6;max-width:calc(100vw - 16px)}
+#trendTip b{display:block;border-bottom:var(--edge);margin-bottom:4px;padding-bottom:4px}
+#trendTip div{display:flex;align-items:center;gap:8px}
+#trendTip strong{margin-left:auto;padding-left:8px;white-space:nowrap}
 .overview #lead{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:5px;border:none;margin:6px 0 14px;overflow:visible}
 .overview #lead button{padding:4px 0;min-height:34px;border-radius:7px;font-size:15px}
 .overview .trace{display:inline-flex;align-items:center;gap:6px;color:var(--wc-primary);font-size:14px;padding:6px 9px}

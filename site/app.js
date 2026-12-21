@@ -605,7 +605,7 @@ function wire(){
  $('#tier').onchange=e=>changeTier(e.target.value);
  $('#classes').onclick=e=>{const b=e.target.closest('button');if(b)changeTier(b.dataset.tier)};
  $('#var').onclick=e=>{const b=e.target.closest('button');if(b)choose(b.dataset.v,b.dataset.v==='temperature_2m'?'MAE':'ETS')};
- Dashboard.wire({choose,region:setRegion});
+ Dashboard.wire({choose,region:setRegion,setLead});
  $('#metric').onchange=e=>{S.m=e.target.value;refreshCatalogue();renderAll()};
  $('#win').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.w=+b.dataset.w;$$('#win button').forEach(x=>x.setAttribute('aria-pressed',x===b));renderAll()};
  $('#lead').onclick=e=>{const b=e.target.closest('button');if(b)setLead(+b.dataset.i)};

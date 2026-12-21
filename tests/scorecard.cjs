@@ -6,13 +6,15 @@ const root = process.argv[2] || '.cache/offset/data';
 const code = ['dashboard','app'].map(f=>fs.readFileSync('site/'+f+'.js','utf8')).join('\n');
 const dom = new Map();
 const element = id => {
-  if (!dom.has(id)) dom.set(id, {style:{}, querySelector:()=>({}), clientWidth:0});
+  if (!dom.has(id)) dom.set(id, {style:{}, querySelector:()=>({replaceChildren(){}}), clientWidth:0,
+    addEventListener(){},getBoundingClientRect:()=>({left:0,top:0,width:500,height:254})});
   return dom.get(id);
 };
 const context = {
   BenchData:require("../site/bench-data.js"), Response, DecompressionStream, assert, console,Verify:require('../site/verification.js'),
   fetch: async url => new Response(fs.readFileSync(root+'/'+url.replace(/^data\//,''))),
-  document:{getElementById:id=>element("#"+id),querySelector:element,createElement:element,body:{appendChild(){}}},
+  innerWidth:1200,innerHeight:900,
+  document:{addEventListener(){},getElementById:id=>element("#"+id),querySelector:element,createElement:element,body:{appendChild(){}}},
   ResizeObserver:class{observe(){}},
 };
 const checks = `
@@ -53,6 +55,22 @@ const checks = `
  assert($('#finding').textContent.includes('Consistent advantage across 48 states'));
  assert($('#board').innerHTML.includes('AIFS Single'));
  assert($('#plotMeta').textContent.includes('2,289 airports'));
+ let picked=null;
+ Dashboard.wire({setLead:i=>{picked=i}});
+ const chart=$('#trend'),hoverTip=$('#trendTip');
+ assert.equal(chart.innerHTML.match(/data-day=/g).length,L.length);
+ const hit=i=>({pointerType:'mouse',target:{dataset:{day:String(i)}}});
+ chart.onpointerover(hit(1));
+ assert(hoverTip.innerHTML.includes('HRRR')&&hoverTip.innerHTML.includes('°C'));
+ chart.onpointerover(hit(5));
+ assert(hoverTip.innerHTML.includes('Day 5')&&hoverTip.innerHTML.includes('GFS'));
+ assert(!hoverTip.innerHTML.includes('HRRR')&&!hoverTip.innerHTML.includes('Persistence'));
+ assert.equal(picked,null);
+ assert.equal(S.lead,1);
+ chart.onclick(hit(5));assert.equal(picked,5);
+ chart.onpointerleave();assert(hoverTip.hidden);
+ chart.onpointerover({...hit(9),pointerType:'touch'});assert(hoverTip.hidden);
+ chart.onclick(hit(0));assert.equal(picked,0);
  const oldDigest=META.statistics_sha256;
  META.statistics_sha256='different';
  await assert.rejects(loadSupport('NC'),/Mismatched/);
