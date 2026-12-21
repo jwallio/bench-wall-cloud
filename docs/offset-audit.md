@@ -31,7 +31,7 @@ These totals precede regional screening. The 180-day score has no earlier traini
 
 ## Recent training
 
-The local v3.3 default uses the recent schedule for every model, fitting each lead separately. Full history, pooled leads and retrospective scores remain available. The US mean RMSE determined the choice. NC provides a regional check. Positive percentages below are reductions relative to the v3.2 full-history rule.
+The v3.3 default uses the recent schedule for every model, fitting each lead separately. Full history, pooled leads and retrospective scores remain available. The US mean RMSE determined the choice. NC provides a regional check. Positive percentages below are reductions relative to the v3.2 full-history rule.
 
 | Window | Earlier days used | US models | US reduction | NC models | NC reduction |
 |---|---|---:|---:|---:|---:|
@@ -47,6 +47,6 @@ Only AIFS Single, AIFS ENS, IFS ENS, GEFS, GFS and WeatherNext 2 qualified in th
 
 ## Cloudflare preview
 
-The [offsets preview](https://offsets-bench-wall-cloud-preview.jlwall33.workers.dev) serves the approved v3.2 package and regional RMSE changelog. The separate `wrangler.preview.jsonc` uses `dist/`, Worker `bench-wall-cloud-preview`, an empty previews block and no custom routes. Wrangler 4.161.0 created the preview with `wrangler preview --config wrangler.preview.jsonc --name offsets --ignore-base-config`. The production Worker kept the same deployment and version at 100% traffic. Seven representative responses matched local SHA-256 digests, including the methodology and NC support file.
+The [offsets preview](https://offsets-bench-wall-cloud-preview.jlwall33.workers.dev) now serves [v3.3](https://00958cd3-bench-wall-cloud-preview.jlwall33.workers.dev) with recent training selected. See the [production readiness report](production-readiness.md) for upload checks and rollback.
 
-The offline package contains 198 static assets. Generated data grows from 144,856,328 to 167,575,297 bytes. Schema 5 and lead format 2 identify the new layout. Keep site and data together on rollback. The prior local revision is `9599275`.
+The v3.2 package had 198 files. The v3.3 package adds five lead files. Schema 5 and lead format 2 identify the layout. Keep site and data together on rollback.

@@ -15,7 +15,7 @@ morning and deploys it.
 ## How it works
 
 ```
-GitHub Actions (daily, ~3 min)                       Cloudflare
+GitHub Actions (daily, 11:40 UTC)                   Cloudflare
  ├─ pipeline/bench.py scores    scorecard Parquet ─┐
  ├─ pipeline/bench.py obs       ASOS Parquet (HTTP │  wrangler deploy
  │                              range reads)       ├─────────────────► bench.wall.cloud
@@ -25,17 +25,20 @@ GitHub Actions (daily, ~3 min)                       Cloudflare
 
 - `site/`: the page (`index.html`, `app.js`), self-hosted d3-geo/topojson (`vendor/`), U.S. Census county
   boundaries (`geo/`), committed case-study data (`data/case/`), `_headers` (caching, CSP).
-- `pipeline/bench.py`: the data pipeline. Polars (a Rust query engine) reads only the needed Parquet columns
-  over HTTP, so a year of hourly observations (~54 million rows) takes about 8 seconds. The climatology CRPS
-  kernel is compiled with Numba. Peak memory is about 2 GB.
-- `.cache/` (kept by GitHub Actions): the last 11 years of hourly observations as compact 16-bit arrays
-  (~200 MB) and the compiled kernel. Daily runs re-read only the current year.
+- `pipeline/bench.py` uses Polars to read observation columns over HTTP and Numba to compile the climatology CRPS kernel.
+  See the [production readiness report](docs/production-readiness.md) for build times, peak memory and rollback.
+- GitHub Actions caches `.cache/`, including observation years, the scorecard, intermediate arrays and the compiled kernel.
+  The earliest training date determines which ten complete climatology years are needed. The December 20 build
+  uses 2015–2026. Daily runs refresh the current observation year and, in January, the preceding year.
 - `pipeline/matching.py` builds the schema 5 registry and station sets. Raw single runs, ensembles and
   station-trained products rank separately. See the [methodology](site/methodology/index.html).
 - `dist/` contains the site and generated files. The December 20 fixture uses about 176 MB for generated data with recent training,
   including gzip-compressed regional support files loaded on demand.
 
 ## Local verification
+
+The [PR workflow](.github/workflows/test.yml) runs Python and JavaScript tests separately from deployment.
+Nine historical checks skip without the pinned archive. The daily build checks live outputs against their own inputs.
 
 Run `python -m unittest discover -s tests -v` and `node --check site/app.js`. Run
 `node tests/scorecard.cjs .cache/recent/data` against the pinned schema 5 build. The snapshot checks need
@@ -74,22 +77,22 @@ current meta.json, review its coverage and rebuild. Unmatched locations have unk
 4. **GitHub secrets.** Repository → Settings → Secrets and variables → Actions → New repository secret:
    - `CLOUDFLARE_API_TOKEN`: the token from step 3
    - `CLOUDFLARE_ACCOUNT_ID`: shown on the Cloudflare dashboard's account home page
-5. **First deploy.** Repository → Actions → *Build and deploy* → Run workflow. The first run takes about
-   5 minutes (it builds the observation cache); later runs about 3.
+5. **First deploy.** Repository → Actions → *Build and deploy* → Run workflow. This targets production.
+   The first run builds the observation cache. See [measured build times](docs/production-readiness.md).
 6. Open https://bench.wall.cloud. If the custom domain isn't attached yet, the site is also at
    `https://bench-wall-cloud.<your-subdomain>.workers.dev`; add the domain under Workers & Pages →
    bench-wall-cloud → Settings → Domains & Routes, then set `"workers_dev": false` in `wrangler.jsonc`.
 
-After that it updates itself every day at 11:40 UTC, and on every push to `main`.
+The [production workflow](.github/workflows/deploy.yml) runs daily at 11:40 UTC and on pushes to `main`
+that touch the site, pipeline, scripts, production config, dependencies or deployment workflow.
 
 ## Local development
 
 ```bash
 python -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
-bash scripts/build.sh                 # builds dist/ (first run ~4 min)
-python -m http.server -d dist 8000    # http://localhost:8000
-npx wrangler deploy                   # optional: deploy from your machine (after `npx wrangler login`)
+bash scripts/build.sh                 # builds dist/ with current data
+python -m http.server --bind 127.0.0.1 -d dist 8000
 ```
 
 Front-end changes only: edit `site/`, then copy it over an existing `dist/` (`cp -R site/. dist/`).
