@@ -158,6 +158,7 @@ body :is(.note,td small,#hz small,.map .rlab,.legend,.chip,.ctl,.lrow,.gauge){fo
 #views{display:flex;gap:8px;border-bottom:1px solid var(--wc-divider);padding-block:6px 16px}
 #views button{font-size:16px;padding-inline:20px;background:var(--wc-surface);color:var(--wc-primary)}
 #views button[aria-selected=true]{background:var(--wc-selected);color:var(--wc-on-selected);box-shadow:inset 0 0 0 1px var(--wc-interactive);font-weight:700}
+[data-wc-mode=light] :is(#desk #viewbtn,#digDeeper,#views button[aria-selected=true],.seg button[aria-pressed=true],#drawer .chip[aria-pressed=true]){box-shadow:inset 0 0 0 1px var(--wc-accent)}
 .exploreTools,#dayTools{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
 .exploreTools{padding-block:15px 0}
 .exploreTools #share{margin-left:auto}

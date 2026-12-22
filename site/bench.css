@@ -8,7 +8,6 @@
 --line:light-dark(#dce1e8,#2a3240);--accent:light-dark(#0b6fb3,#4fb3e8);--land:light-dark(#eceff3,#1f2631);--border:light-dark(#9aa3b0,#4a5568);
 --c1:light-dark(#257de0,#338ced);--c2:light-dark(#f47230,#e76624);--c3:light-dark(#00b894,#00a888);--c4:light-dark(#f2a600,#d28e05);--c5:light-dark(#ee7fac,#e24d8b);
 --c6:light-dark(#008a17,#0aac23);--c7:light-dark(#6a4ce2,#9887ef);--c8:light-dark(#ec4647,#eb6263);--mid:light-dark(#efefef,#383838)}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip}
 .band{padding:clamp(20px,3vw,40px) max(4vw,16px);max-width:1480px;margin:0 auto}
@@ -26,7 +25,7 @@ select{min-height:44px;font-size:16px;padding:0 10px;border:1px solid var(--line
 .seg{display:flex;flex-wrap:wrap;border:1px solid var(--line);border-radius:8px;overflow:hidden}
 .seg button{min-height:44px;min-width:44px;padding:0 11px;border:0;background:transparent;cursor:pointer;font-size:15px}
 .seg button+button{border-left:1px solid var(--line)}
-.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.seg button[aria-pressed=true]{background:var(--wc-selected);color:var(--wc-on-selected)}
 .seg button:disabled{opacity:.35;cursor:default}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
 .chip{min-height:40px;padding:0 12px;border:1px solid var(--line);border-radius:20px;background:transparent;cursor:pointer;display:flex;gap:8px;align-items:center;font-size:14px}
@@ -94,7 +93,7 @@ thead th{font-weight:500;color:var(--mute);border-bottom:1px solid var(--line)}
 .winTicks{display:grid;grid-template-columns:1fr 2fr 2fr 2fr 1fr;justify-items:center;margin-top:3px}
 .winTicks span:first-child{justify-self:start}.winTicks span:last-child{justify-self:end}
 .sw{display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--c)}
-#tip{position:fixed;z-index:20;pointer-events:none;background:var(--ink);color:var(--bg);font-size:13px;line-height:1.45;padding:8px 10px;border-radius:8px;display:none;max-width:300px}
+#tip{position:fixed;z-index:20;pointer-events:none;background:var(--wc-raised);color:var(--ink);border:1px solid var(--wc-interactive);box-shadow:0 4px 16px color-mix(in srgb,var(--ink) 12%,transparent);font-size:13px;line-height:1.45;padding:8px 10px;border-radius:8px;display:none;max-width:300px}
 #tip .k{display:flex;justify-content:space-between;gap:14px}#tip .k span:last-child{font-variant-numeric:tabular-nums}
 details{margin-top:14px}summary{cursor:pointer;color:var(--accent);min-height:32px}
 .scroll{overflow-x:auto}

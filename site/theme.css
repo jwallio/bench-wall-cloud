@@ -33,7 +33,9 @@
 }
 
 }
-:root{color-scheme:var(--wc-form-scheme);--bg:var(--wc-page);--panel:var(--wc-surface);--ink:var(--wc-primary);--mute:var(--wc-secondary);--line:var(--wc-divider);--accent:var(--wc-link)}
+:root[data-wc-mode]{color-scheme:var(--wc-form-scheme);--bg:var(--wc-page);--panel:var(--wc-surface);--ink:var(--wc-primary);--mute:var(--wc-secondary);--line:var(--wc-divider);--accent:var(--wc-link)}
+/* A tinted selection stays distinct without turning light-mode controls charcoal. */
+html[data-wc-mode=light] body{--wc-selected:#cce8e2;--wc-on-selected:#004d46}
 :root[data-wc-mode=dark]{--wc-ink-amber:var(--wc-accent-hover)}
 html body,html body :is(button,select,input,dialog){font-family:Archivo,system-ui,sans-serif;font-variant-numeric:tabular-nums}
 :focus-visible{outline:3px solid var(--wc-focus);outline-offset:3px}
