@@ -1,5 +1,5 @@
-// The Worker injects the shared theme on the homepage. Direct previews
-// and subpages follow the browser unless the shell provides a mode.
+// The shared shell sets the mode before this script on every Bench page.
+// The direct origin follows the browser when the shell is absent.
 (()=>{
  const root=document.documentElement,media=matchMedia('(prefers-color-scheme: dark)');
  if(!root.dataset.wcMode){
