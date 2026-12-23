@@ -1,5 +1,9 @@
 const assert=require('node:assert/strict');
 const v=require('../site/verification.js');
+for(const [label,expected] of [
+  ['AIFS Single','ECMWF AIFS'],['AIFS ENS','ECMWF AIFS ENS'],['IFS ENS','ECMWF IFS ENS'],
+  ['IFS ENS (mean)','ECMWF IFS ENS (mean)'],['GFS','GFS'],['ECMWF AIFS','ECMWF AIFS']
+])assert.equal(v.displayName(label),expected);
 const meta={eligible_percent:90,stations:['A','B','C'].map(id=>({id})),vm:[['temperature_2m','RMSE']],
   scale:[100],order:['a','b','short'],leads:[0,1],windows:[7],statistics_sha256:'abc'};
 const f={version:1,order:meta.order,start:0,stations:['A','B','C'],digest:'abc',rows:{

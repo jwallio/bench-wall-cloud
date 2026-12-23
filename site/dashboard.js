@@ -6,7 +6,7 @@ const Dashboard=(()=>{
  const tierLabel={raw:'Single run',ensemble:'Ensemble mean',station:'Station-trained'};
  const color=id=>id==='Climatology'?'var(--wc-secondary)':id==='Persistence'?'var(--wc-primary)':`var(--series${palette[id]})`;
  const dash=id=>id==='Climatology'?'8 4':id==='Persistence'?'1 4':({raw:'',ensemble:'7 5',station:'2 4'})[registry[id].tier];
- const name=id=>id==='Climatology'?(chance()?'Chance reference':'Seasonal normal'):id==='Persistence'?'Persistence':registry[id].label;
+ const name=id=>id==='Climatology'?(chance()?'Chance reference':'Seasonal normal'):id==='Persistence'?'Persistence':Verify.displayName(registry[id].label);
  const chance=()=>['ETS','HSS'].includes(state.m);
  const sample=x=>num(x.n)+' airports · '+num(x.samples)+' samples';
  const temp='temperature_2m',rain='precipitation_surface';
@@ -331,7 +331,7 @@ const Dashboard=(()=>{
      const x=Analysis.comparison(raw,raw,idFor(left),idFor(right)).byDay[d];
      if(!x)return null;
      const [winner,other,w]=x.value<=0?[left,right,x.w]:[right,left,x.lost];
-     return {index,label,winner,other,w,...x};
+     return {index,label,winner:Verify.displayName(winner),other:Verify.displayName(other),w,...x};
    }).filter(Boolean).sort((x,y)=>Math.abs(y.value)-Math.abs(x.value));
    const show=pairs.slice(0,4),split=pairs.find(p=>p.split);
    if(split&&!show.includes(split))show.push(split);
@@ -347,13 +347,13 @@ const Dashboard=(()=>{
    $('insights').innerHTML=`<h2>Why the models differ</h2>
     <p class="fine">${esc(scope.name)} · Temperature RMSE · Day ${d} · Last ${state.w} days. These comparisons can differ in training, resolution and run times.</p>
     <div class="duo">
-    ${card('ensemble',0,'Ensemble value · AIFS','Is the ensemble better than the single run?',
-      e?`The ensemble mean has ${measure(Math.abs(e.value))} ${diff(e.value)} error on average across ${num(e.n)} airports. It wins at ${fixed(100*e.w/e.n,1)}% of them.`:'No matched AIFS runs at this lead.',
+    ${card('ensemble',0,'Ensemble value · ECMWF AIFS','Is the ensemble better than the single run?',
+      e?`The ensemble mean has ${measure(Math.abs(e.value))} ${diff(e.value)} error on average across ${num(e.n)} airports. It wins at ${fixed(100*e.w/e.n,1)}% of them.`:'No matched ECMWF AIFS runs at this lead.',
       mini(series,'value',u),`Ensemble minus single run in ${u} by day. Below zero favours the ensemble. Smoothing can reduce large errors.`,'Explore ensemble value','mae')}
     ${card('difficulty',state.tier==='all'?'raw':state.tier,'Station difficulty · Mountain airports','Where do finer grids help?',
-      mountain.n?`A 3 km regional forecast beats AIFS Single at ${mountain.wins.length} of ${mountain.n} airports at or above 1,000 m.`:'No shared high-elevation regional forecasts at this lead.',
+      mountain.n?`A 3 km regional forecast beats ${name(aifs)} at ${mountain.wins.length} of ${mountain.n} airports at or above 1,000 m.`:'No shared high-elevation regional forecasts at this lead.',
       small.map(r=>`<div class="pairLine"><b>${esc(r.s.name)}, ${r.s.state} · ${num(r.s.elev)} m</b>
-       <small>${esc(name(r.winner))} ${measure(r.local)} · AIFS Single ${measure(r.ai)}</small>
+       <small>${esc(name(r.winner))} ${measure(r.local)} · ${esc(name(aifs))} ${measure(r.ai)}</small>
        <span class="trackLine"><i style="width:100%;background:${color(aifs)}"></i><i style="width:${100*r.local/r.ai}%;background:${color(r.winner)}"></i></span></div>`).join(''),
       diagnostic.points.length?`${diagnostic.flags.size} of ${num(diagnostic.points.length)} airports flagged for investigation. ${diagnostic.after.length?moves.length+' models change rank when they are excluded.':'No eligible ranking after exclusions.'}`:'Too little coverage to flag shared errors.','Explore station difficulty')}
     ${card('pair',pairs[0]?.index,'Paired models','Which changes made the biggest difference?',
