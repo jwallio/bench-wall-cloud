@@ -30,13 +30,13 @@ function configureModels(meta) {
   });
   MS=current.map((id,i)=>{
     const item=meta.registry[id],ens=item.tier==='ensemble';
-    return {id,s:item.label,c:item.reference?'--mute':styles[i%styles.length],
+    return {id,s:Verify.displayName(item.label),c:item.reference?'--mute':styles[i%styles.length],
       d:item.reference?(id==='Persistence'?'9 4':'2 4'):ens?'7 5':item.tier==='station'?'2 4':'',base:item.reference,ens,kind:item.category};
   });
   MSI=Object.fromEntries(MS.map(m=>[m.id,m]));
   if(S.lastTier!==S.tier){
     S.omitted.clear();
-    S.plot={hidden:new Set(),open:false,persistence:false};
+    S.plot={hidden:new Set(),open:true,persistence:false};
     S.lastTier=S.tier;
   }
   S.shown=new Set(current.filter(id=>!S.omitted.has(id)));
@@ -56,7 +56,7 @@ const GUIDE={temperature_2m:[
  ['RMSE_recent',1,'Recent training','Fit each lead on the previous 23, 76, 60 or 90 days for a 7, 14, 30 or 90-day score.','Lower is better.','A shorter history can adapt to changes, but the fitted offset can be noisier.'],
  ['RMSE_pool',2,'Earlier bias across leads','Subtract one station offset fitted on earlier samples across supported leads.','Lower is better.','Pooling weights each lead by its earlier sample count.'],
  ['RMSE_bc',2,'Overall error','RMSE after removing each station\'s 180-day average error for that model.','0 is perfect; lower is better.','A diagnostic of systematic offsets. The 180-day mean pools all leads and can include observations being scored.'],
- ['CRPS',2,'Ensemble accuracy','Scores the whole spread of ensemble members against what happened, in °C/°F. For single-run models it equals MAE.','0 is perfect; lower is better.','Use when comparing ensembles (GEFS, IFS ENS, AIFS ENS) as probability forecasts, since it rewards a spread that is the right width.'],
+ ['CRPS',2,'Ensemble accuracy','Scores the whole spread of ensemble members against what happened, in °C/°F. For single-run models it equals MAE.','0 is perfect; lower is better.','Use when comparing ensembles (GEFS, ECMWF IFS ENS, ECMWF AIFS ENS) as probability forecasts, since it rewards a spread that is the right width.'],
  ['MAE',2,'Typical miss','Average size of the miss, every miss counted equally.','0 is perfect; lower is better.','Less swayed by a few big busts than RMSE. Use it when you care about ordinary days more than outliers.'],
  ['MAE_bc',2,'Typical miss','MAE after removing each station\'s 180-day average error.','0 is perfect; lower is better.','Dynamical supplies this retrospective value. A new MAE cannot be calculated from bias and RMSE summaries.'],
  ['CRPS_bc',2,'Ensemble accuracy','CRPS after removing each station\'s 180-day average error.','0 is perfect; lower is better.','Compares ensembles once their steady warm or cold offsets are removed.']],
@@ -317,7 +317,7 @@ function renderScores(){const sc=scope(),ms=models(sc).filter(m=>fixed.rows[m.id
    su?'Blue indicates a consistent advantage. Grey is inconclusive. Red indicates a consistent disadvantage.':'Blue indicates lower loss. Grey marks ties. Red indicates higher loss.';
  $('#leg1').innerHTML=ms.map(m=>`<span>${swatch(m)}${esc(modelLabel(m))}</span>`).join('');
  $('#ltitle').textContent=`${MET[S.m].l} by lead day · n=${num(fixed.n)}`;
- const excluded=fixed.excluded.map(id=>META.registry[id].label);
+ const excluded=fixed.excluded.map(id=>Verify.displayName(META.registry[id].label));
  $('#cohort').textContent=(fixed.n?'Fixed stations across all leads. Products need 90% coverage at every available lead.':'No shared stations for this selection.')+
    (excluded.length?' Partial coverage excluded from curves · '+excluded.join(', ')+'. See paired experiments for regional comparisons.':'');
  const c=MET[S.m],relv=S.lmode==='rel'&&ref;
@@ -416,7 +416,8 @@ async function renderCase(){
    const want=CASES.find(c=>c.id===S.storm)||CASES.find(c=>c.state===R.abbr)||CASES[0];
    const study=await loadCase(want.id);
    if(token!==revision||S.tab!=='cases')return;
-   CASE=study;caseRegion=prep(REG[want.state.toLowerCase()]);
+   CASE={...study,fields:study.fields.map(f=>({...f,label:Verify.displayName(f.label)}))};
+   caseRegion=prep(REG[want.state.toLowerCase()]);
    if(!caseRegion.outline)throw Error('Storm geography');
    const pick=$('#casepick');
    pick.innerHTML=CASES.map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
@@ -558,7 +559,7 @@ function readURL(){const q=new URLSearchParams(location.search),h=location.hash.
  S.omitted=new Set(q.getAll('hide').filter(id=>META.order.includes(id)));
  S.plot.hidden=new Set(q.getAll('mute').filter(id=>META.order.includes(id)));
  S.plot.persistence=q.get('persist')==='1';
- S.plot.open=q.get('expand')==='1';
+ S.plot.open=q.get('expand')!=='0';
 }
 function viewParams(){const q=new URLSearchParams();q.set('d',S.region);q.set('tier',S.tier);q.set('v',S.v==='precipitation_surface'?'p':'t');q.set('m',S.m);q.set('w',S.w);q.set('l',S.lead);
  q.set('u',S.units);if(S.mapModel!=='NOAA GFS')q.set('mm',S.mapModel);if(S.ref!=='NOAA GFS')q.set('ref',S.ref);if(S.group!=='all')q.set('g',S.group);if(S.station)q.set('st',S.station);
@@ -572,7 +573,7 @@ function viewParams(){const q=new URLSearchParams();q.set('d',S.region);q.set('t
  for(const id of S.omitted)q.append('hide',id);
  for(const id of S.plot.hidden)q.append('mute',id);
  if(S.plot.persistence)q.set('persist','1');
- if(S.plot.open)q.set('expand','1');
+ if(!S.plot.open)q.set('expand','0');
  return q;
 }
 function writeURL(){
@@ -797,7 +798,7 @@ function wire(){
   'Climatology and persistence are reference forecasts this site scores itself from the same ASOS observations (dynamical.org\'s archive on Source Cooperative), with the same hourly binning, 6-hour precipitation averages and windows. Climatology is the average of the last 10 complete years at that hour within 15 days of the date, given only where at least 10 such observations exist (CRPS uses them all as an ensemble). Persistence repeats the observation from the same hour on the last full day before the forecast was issued.',
   'Skill vs climatology is 1 − MSE ÷ climatology MSE for RMSE, and 1 − score ÷ climatology score for MAE and CRPS. ETS and HSS are already skill scores against chance.',
   'Terrain groups split a state\'s stations by elevation: North Carolina by its physiographic regions (Coastal Plain below 90 m, Piedmont 90–450 m, Mountains above 450 m), other states into thirds.',
-  'Storm case studies read gridded MRMS, GFS, GEFS, IFS ENS and AIFS Single precipitation directly from dynamical.org\'s Zarr stores on Source Cooperative. Ensemble panels are member means; scores use 0.25° cells inside the state. ECMWF data are CC BY 4.0; NOAA data are public domain.',
+  'Storm case studies read gridded MRMS, GFS, GEFS, ECMWF IFS ENS and ECMWF AIFS precipitation directly from dynamical.org\'s Zarr stores on Source Cooperative. Ensemble panels are member means; scores use 0.25° cells inside the state. ECMWF data are CC BY 4.0; NOAA data are public domain.',
   'Everything is rebuilt every morning after dynamical.org\'s daily update. Boundaries are U.S. Census cartographic files via us-atlas (ISC); maps are drawn with d3-geo and topojson-client (ISC).'].map(t=>`<li>${t}</li>`).join('')}
 let raf=0;
 if(exploring){

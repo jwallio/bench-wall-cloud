@@ -53,7 +53,7 @@ const checks = `
  assert($('#scnote').textContent.includes('2,211 stations'));
  assert($('#sclegend').textContent.includes('consistent advantage'));
  assert($('#finding').textContent.includes('Consistent advantage across 48 states'));
- assert($('#board').innerHTML.includes('AIFS Single'));
+ assert($('#board').innerHTML.includes('ECMWF AIFS'));
  assert($('#plotMeta').textContent.includes('2,289 airports'));
  let picked=null;
  Dashboard.wire({setLead:i=>{picked=i}});
@@ -80,7 +80,13 @@ const checks = `
  assert(MS.filter(m=>!m.base).every(m=>m.kind==='Station-trained mean'));
  assert($('#subtitle').textContent.includes('United States'));
  assert($('#plotMeta').textContent.includes('2,289 airports'));
- S.tier='ensemble'; S.m='CRPS'; configureModels(META);
+ S.tier='ensemble'; S.m='MAE'; configureModels(META); await prepare(scope()); renderHead();
+ assert(S.plot.open);
+ assert.equal(($('#board').innerHTML.match(/class="scoreRow"/g)||[]).length,8);
+ for(const label of ['ECMWF AIFS ENS','ECMWF IFS ENS','GEFS'])assert($('#board').innerHTML.includes(label));
+ assert($('#board').innerHTML.includes('Show top 6'));
+ assert.equal(META.registry['ECMWF AIFS ENS'].label,'AIFS ENS');
+ S.m='CRPS'; configureModels(META);
  assert(MS.some(m=>m.id.includes('WeatherNext 2')));
  assert(!MS.some(m=>m.id.includes('WeatherNext 3')));
  S.m='RMSE_bc'; configureModels(META);await prepare(scope());renderHead();
@@ -143,7 +149,12 @@ const checks = `
  params.append('hide','NOAA HRRR');params.append('hide','Persistence');params.append('mute',g);
  location.search='?'+params;
  readURL();configureModels(META);S.station=S._st;
+ assert(S.plot.open);
+ params.delete('expand'); // Legacy expand=1 is now the default.
  assert.deepEqual([...viewParams()].sort(),[...params].sort());
+ location.search='?'+params;readURL();assert(S.plot.open);
+ location.search+='&expand=0';readURL();assert(!S.plot.open);
+ assert.equal(viewParams().get('expand'),'0');
  assert(S.shown.has(g)&&S.plot.hidden.has(g));
  assert(!S.shown.has('NOAA HRRR')&&!S.shown.has('Persistence'));
  assert.equal(S.tab,'scorecard');

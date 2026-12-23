@@ -31,9 +31,9 @@ function configure(choice){
  $('field').options[0].disabled=false;
  $('choiceTitle').textContent=hard?'Ranking class':offset?'Forecast':'Comparison';
  const list=offset?meta.order.filter(id=>meta.registry[id].enabled&&!meta.registry[id].reference)
-   .map(id=>[id,meta.registry[id].label+' · '+meta.registry[id].category]):
+   .map(id=>[id,Verify.displayName(meta.registry[id].label)+' · '+meta.registry[id].category]):
    hard?[['raw','Raw single runs'],['ensemble','Ensembles'],['station','Station-trained']]:
-   (ens?Analysis.siblings:Analysis.pairs).map(([a,b],k)=>[k,a+' vs '+b]);
+   (ens?Analysis.siblings:Analysis.pairs).map(([a,b],k)=>[k,Verify.displayName(a)+' vs '+Verify.displayName(b)]);
  $('choice').innerHTML=opts(list,choice??(offset?'NOAA GFS':list[0][0]));
  $('filter').hidden=!hard;
  $('searchbox').hidden=!hard;
@@ -118,8 +118,8 @@ function render(){
  if(hard)return renderDifficulty();
  const rmse=ens&&selection.contrast==='rmse';
  const measure=rmse?' RMSE':selection.contrast==='point'?' mean MAE':' CRPS';
- const row=r.byDay[d],name=meta.registry[choice]?.label;
- const [left,right]=offset?['Raw RMSE','Corrected RMSE']:pair;
+ const row=r.byDay[d],name=Verify.displayName(meta.registry[choice]?.label);
+ const [left,right]=offset?['Raw RMSE','Corrected RMSE']:pair.map(Verify.displayName);
  const samples=num(row.nl)+' and '+num(row.nr)+' samples';
  const value=x=>offset?fmt(x.value)+'%':signed(x.value);
  $('question').textContent=offset?'Does an offset improve '+name+'?':ens?'Does '+left+' improve on '+right+'?':'Which had lower error, '+left+' or '+right+'?';
@@ -193,7 +193,7 @@ function renderDifficulty(){
  $('plot').innerHTML=list.length?'<div class="scroll">'+table(['Forecast','Rank','Score','Change in rank'],
     list.map(x=>{
       const old=r.before.find(o=>o.id===x.id),delta=old.rank-x.rank;
-      return `<tr><td>${esc(meta.registry[x.id].label)}</td><td>${x.rank}</td><td title="${num(x.samples)} samples">${fmt(x.value)}<small>n=${num(x.n)}</small></td><td>${!omit?'—':delta>0?'↑ '+delta:delta<0?'↓ '+(-delta):'Same'}</td></tr>`;
+      return `<tr><td>${esc(Verify.displayName(meta.registry[x.id].label))}</td><td>${x.rank}</td><td title="${num(x.samples)} samples">${fmt(x.value)}<small>n=${num(x.n)}</small></td><td>${!omit?'—':delta>0?'↑ '+delta:delta<0?'↓ '+(-delta):'Same'}</td></tr>`;
     }))+'</div>':'No eligible forecasts with a common station set.';
  $('effect').textContent='With all stations n='+num(r.before[0]?.n||0)+'. Excluding flags n='+num(r.after[0]?.n||0)+'. '+(r.after.length?r.after.filter(x=>x.rank!==r.before.find(y=>y.id===x.id).rank).length+' forecasts change rank.':'');
  $('detailTitle').textContent='Station diagnostics · '+metric+' · '+unit;
@@ -205,7 +205,7 @@ function renderStations(){
  const shown=points.filter(p=>{
    const s=meta.stations[p.i];return (s.name+' '+s.id).toUpperCase().includes(term);
  });
- $('detail').innerHTML=shown.length?table(['Station','Difficulty','Spread','Elevation','Coast',...consensus.map(id=>meta.registry[id].label)],
+ $('detail').innerHTML=shown.length?table(['Station','Difficulty','Spread','Elevation','Coast',...consensus.map(id=>Verify.displayName(meta.registry[id].label))],
    shown.map(p=>{
      const s=meta.stations[p.i];
      return `<tr class="${p.flagged?'active':''}" title="${num(p.samples)} samples across products · n=1"><td>${esc(s.id)}${p.flagged?' · flagged':''}<small>${esc(s.name)}</small></td><td>${fmt(p.value)}×</td><td>${fmt(p.spread)}</td><td>${s.elev==null?'—':s.elev+' m'}</td><td>${s.coast_tenths_km==null?'—':fmt(s.coast_tenths_km/10)+' km'}</td>${p.errors.map(x=>'<td>'+fmt(x)+'</td>').join('')}</tr>`;

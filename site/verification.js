@@ -1,5 +1,14 @@
 /* Shared by the browser and the frozen-data replay. All comparisons use native ticks. */
 const Verify = (() => {
+  // Registry labels also key paired analyses. Only translate them for display.
+  const displayNames = new Map([
+    ['AIFS Single', 'ECMWF AIFS'],
+    ['AIFS ENS', 'ECMWF AIFS ENS'],
+    ['IFS ENS', 'ECMWF IFS ENS'],
+    ['IFS ENS (mean)', 'ECMWF IFS ENS (mean)']
+  ]);
+  const displayName = label => displayNames.get(label) ?? label;
+
   function check(file, meta, start) {
     const size=meta.stations.length*meta.leads.length;
     if(file.version!==(meta.lead_version??1) || file.digest!==meta.statistics_sha256 || file.start!==start ||
@@ -108,6 +117,6 @@ const Verify = (() => {
     }
     return last<0?null:{d,last};
   }
-  return {check,data,paired,consistency,loss,cohort,horizon};
+  return {displayName,check,data,paired,consistency,loss,cohort,horizon};
 })();
 if(typeof module!=='undefined')module.exports=Verify;
